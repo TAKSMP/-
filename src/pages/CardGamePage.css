@@ -1357,3 +1357,8 @@
     opacity: 0;
   }
 }
+
+/* あそんでいる あいだは うえの タイトル（ちょうむしカードバトル）を けす */
+.page.play:has(.cg-stage) > .page-head {
+  display: none;
+}
