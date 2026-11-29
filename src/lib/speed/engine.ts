@@ -25,7 +25,37 @@ export interface SpState {
   choosing: Side[] // choose の とき、まだ えらんでいない ひと
   chosen: Partial<Record<Side, number>> // choose で えらんだ カード
   winner?: Side
+  // がめんの まんなかに だす かけごえ（つうしんでも おなじ タイミングで でる ように state に いれる）
+  call?: 'spee' | 'do'
   seq: number
+}
+
+// かけごえを かえる
+export function setCall(input: SpState, call: SpState['call']): SpState {
+  if (input.call === call) return input
+  return { ...input, call, seq: input.seq + 1 }
+}
+
+// つうしんで とどいた じょうたいを なおす（からの はいれつ・null は とどかない）
+export function hydrateSp(raw: SpState): SpState {
+  const s = raw as Partial<SpState> & { field?: Record<Side, unknown>; center?: unknown }
+  const arr = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x) => typeof x === 'number') : v && typeof v === 'object' ? Object.values(v as object).filter((x) => typeof x === 'number') : [])
+  const slots = (v: unknown): (number | null)[] => {
+    const o = (v ?? {}) as Record<string, unknown>
+    return Array.from({ length: SLOTS }, (_, i) => (typeof o[i] === 'number' ? (o[i] as number) : null))
+  }
+  const c = (s.center ?? []) as unknown as Record<string, unknown>
+  return {
+    piles: { me: arr(s.piles?.me), cpu: arr(s.piles?.cpu) },
+    field: { me: slots(s.field?.me), cpu: slots(s.field?.cpu) },
+    center: [arr(c[0]), arr(c[1])],
+    phase: s.phase ?? 'ready',
+    choosing: Array.isArray(s.choosing) ? s.choosing : s.choosing ? (Object.values(s.choosing) as Side[]) : [],
+    chosen: s.chosen ?? {},
+    winner: s.winner,
+    call: s.call,
+    seq: s.seq ?? 0,
+  }
 }
 
 export function canPlay(cards: SpCard[], c: number, top: number | undefined): boolean {
@@ -166,4 +196,10 @@ export function cpuPick(st: SpState, cards: SpCard[]): { slot: number; to: numbe
   })
   if (!opts.length) return null
   return opts[Math.floor(Math.random() * opts.length)]
+}
+
+// あいてが ぬけたら のこった ほうの かち
+export function forfeit(input: SpState, loser: Side): SpState {
+  if (input.phase === 'over') return input
+  return { ...clone(input), phase: 'over', winner: loser === 'me' ? 'cpu' : 'me', call: undefined, seq: input.seq + 1 }
 }

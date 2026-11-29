@@ -83,6 +83,7 @@ export async function joinRaceRoom(code: string, name: string, racer: NetRacer):
   if (!snap.exists()) throw new Error('その あいことばの へやが 見つかりません。つづりを たしかめてね。')
   const room = snap.val() as { kind?: string; status?: string; players?: Record<string, RacePlayer> }
   if (room.kind === 'gift' || room.kind === 'trade') throw new Error('それは 虫を おくる へやです。「ともだちに おくる」から はいってね。')
+  if (room.kind === 'speed') throw new Error('それは スピードの へやです。「カードゲーム」から はいってね。')
   if (room.kind === 'poker') throw new Error('それは ポーカーの へやです。「カードゲーム」から はいってね。')
   if (room.kind === 'pageone') throw new Error('それは ページワンの へやです。「カードゲーム」から はいってね。')
   if (room.kind === 'card') throw new Error('それは カードゲームの へやです。「カードゲーム」から はいってね。')
