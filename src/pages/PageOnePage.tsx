@@ -280,8 +280,8 @@ function Table({
   const drawnMine = st.drawn?.pid === me ? st.drawn.card : undefined
   const newCard = st.log.some((e) => e.t === 'draw' && e.pid === me) ? (st.hands[me] ?? [])[(st.hands[me] ?? []).length - 1] : undefined
   const listW = Math.floor(Math.min(420, window.innerWidth - 24) / 3) - 8
-  // スライドは 4まい 見える おおきさ
-  const slideW = Math.floor((Math.min(420, window.innerWidth - 24) - 3 * 6) / 4)
+  // スライドは 3まい 見える おおきさ
+  const slideW = Math.floor((Math.min(420, window.innerWidth - 24) - 2 * 6) / 3)
   const handW = view === 'slide' ? slideW : listW
 
   // スライドの ときは、ひいた カードが 見える ところまで よこに うごかす（がめんは うごかさない）
