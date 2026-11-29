@@ -306,7 +306,6 @@ function Table({
       {/* てふだの ならべかた・みかた（うえに だす） */}
       <div className="po-handbar top">
         <div className="po-seg" role="group" aria-label="ならべかた">
-          <span className="po-seg-label">ならべかた</span>
           {(
             [
               ['new', '🆕 ひいたじゅん'],
@@ -329,7 +328,6 @@ function Table({
           ))}
         </div>
         <div className="po-seg" role="group" aria-label="みかた">
-          <span className="po-seg-label">みかた</span>
           {(
             [
               ['list', '▦ いちらん'],

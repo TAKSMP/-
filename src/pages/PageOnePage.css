@@ -618,3 +618,21 @@
 .po-handbar.top {
   margin: 0 0 8px;
 }
+/* ならべかた・みかたを 1ぎょうに */
+.po-handbar.top {
+  flex-wrap: nowrap;
+  gap: 4px;
+  justify-content: center;
+}
+.po-handbar.top .po-seg {
+  gap: 1px;
+  padding: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.po-handbar.top .po-seg button {
+  padding: 5px clamp(3px, 1.2vw, 7px);
+  font-size: clamp(9px, 2.8vw, 12px);
+  white-space: nowrap;
+  letter-spacing: -0.02em;
+}
