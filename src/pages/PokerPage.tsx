@@ -1,0 +1,764 @@
+// =============================================================
+//  ちょうむしポーカー（カードバトルの カードで あそぶ ポーカー）
+// -------------------------------------------------------------
+//  ・コンピューター（1〜3人）と／つうしんで 2〜4人
+//  ・こうかんは 1かい か 2かい（さいしょに えらぶ）。かけ・ジョーカーは なし
+//  ・やくは いつでも「📜 やく」ボタンで たしかめられる
+// =============================================================
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CaughtBug } from '../types'
+import { loadStory } from '../lib/story'
+import { mainPhoto } from '../lib/storage'
+import { compressImage } from '../lib/image'
+import { addPoints } from '../lib/points'
+import { sfx } from '../lib/sound'
+import { availableCards, buildCard, TIERS } from '../lib/cardGame/cards'
+import {
+  applyAction,
+  cpuChoice,
+  createPoker,
+  evaluate,
+  HAND_SIZE,
+  MAX_PLAYERS,
+  roleOf,
+  ROLES,
+  ROUNDS,
+  type PKAction,
+  type PKCard,
+  type PKPlayer,
+  type PKState,
+} from '../lib/poker/engine'
+import {
+  createPKRoom,
+  hostStep,
+  joinPKRoom,
+  leavePKRoom,
+  memberList,
+  myUid,
+  sendPKAct,
+  startPKRoom,
+  watchPKRoom,
+  type PKRoom,
+} from '../lib/poker/net'
+import { normalizeRoomCode, ROOM_CODE_MIN } from '../lib/roomWords'
+import { RoomWordCard, RoomWordInput } from '../components/RoomWord'
+import { CardBack } from '../components/CardView'
+import { PressCard } from '../components/PaperCard'
+import { orderColor } from './PageOnePage'
+import './CardGamePage.css'
+import './PageOnePage.css'
+import './PokerPage.css'
+
+interface Props {
+  bugs: CaughtBug[]
+  onGoCapture: () => void
+}
+
+const NAME_KEY = 'chomushi.netbattle.name'
+const EXCH_KEY = 'chomushi.poker.exchanges.v1'
+const ME = 'me'
+const MIN_BUGS = 6
+const WIN_POINTS = 10 // ゆうしょうで もらえる 虫ポイント
+
+function loadStr(key: string, fb: string): string {
+  try {
+    return localStorage.getItem(key) ?? fb
+  } catch {
+    return fb
+  }
+}
+function saveStr(key: string, v: string) {
+  try {
+    localStorage.setItem(key, v)
+  } catch {
+    // ほぞん できなくても あそべる
+  }
+}
+
+// てもちの カードから 山を つくる（たりなければ まだ もっていない レア度も つかう）
+function buildDeck(bugs: CaughtBug[], need: number): PKCard[] {
+  const save = loadStory()
+  const out: PKCard[] = availableCards(bugs, save)
+  if (out.length < need) {
+    const have = new Set(out.map((c) => c.key))
+    for (const b of bugs)
+      for (const t of TIERS) {
+        if (out.length >= need) break
+        if (!have.has(`${b.id}:${t}`)) out.push(buildCard(b, save, t))
+      }
+  }
+  return out
+}
+const deckNeed = (players: number) => players * HAND_SIZE + 15
+
+// -------------------------------------------------------------
+//  やくの いちらん（いつでも ひらける）
+// -------------------------------------------------------------
+function RoleGuide({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="modal-backdrop pk-guide-back" onClick={onClose}>
+      <div className="modal pk-guide" onClick={(e) => e.stopPropagation()}>
+        <button className="modal-close" onClick={onClose} aria-label="とじる">
+          ✕
+        </button>
+        <h2 className="pk-guide-title">📜 やくの いちらん</h2>
+        <p className="pk-guide-lead">うえほど つよい！ 目＝トランプの マーク、たいりょく＝すうじ だよ。</p>
+        <ol className="pk-guide-list">
+          {[...ROLES].reverse().map((r, i) => (
+            <li key={r.key}>
+              <span className="pk-guide-no">{i + 1}</span>
+              <span className="pk-guide-emoji">{r.emoji}</span>
+              <span className="pk-guide-body">
+                <b>{r.name}</b>
+                <small>{r.how}</small>
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p className="pk-guide-note">
+          おなじ やく どうしは、5まいの たいりょくの ごうけいが おおきい ほうが かち。それも おなじなら レアカードが おおい ほうが かち。
+        </p>
+        <button className="btn btn-big btn-primary" onClick={onClose}>
+          とじる
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function RoleButton() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button
+        type="button"
+        className="pk-role-btn"
+        onClick={() => {
+          sfx.tap()
+          setOpen(true)
+        }}
+      >
+        📜 やく
+      </button>
+      {open && <RoleGuide onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+// カードの したの「目・たいりょく」
+function CardTag({ c }: { c: PKCard }) {
+  return (
+    <span className="pk-tag">
+      <i style={{ background: orderColor(c.order) }}>{c.order.replace('目', '')}</i>
+      <b>❤️{c.hp}</b>
+    </span>
+  )
+}
+
+// -------------------------------------------------------------
+//  ゲームの がめん（CPU・つうしん きょうつう）
+// -------------------------------------------------------------
+function Table({
+  st,
+  cards,
+  photoOf,
+  me,
+  canNext,
+  onAct,
+  onQuit,
+  onAgain,
+}: {
+  st: PKState
+  cards: PKCard[]
+  photoOf: (c: PKCard) => string | undefined
+  me: string
+  canNext: boolean
+  onAct: (a: PKAction) => void
+  onQuit: () => void
+  onAgain?: () => void
+}) {
+  const [sel, setSel] = useState<number[]>([])
+  const name = (pid?: string) => (pid === me ? 'あなた' : (st.players.find((p) => p.id === pid)?.name ?? '？'))
+  const hand = st.hands[me] ?? []
+  const done = !!st.done[me]
+  const left = st.exchanges - (st.used[me] ?? 0)
+  const now = evaluate(cards, hand)
+  const nowRole = roleOf(now.rank)
+  const W = Math.min(420, window.innerWidth - 24)
+  const cardW = Math.floor((W - 4 * 6) / 5)
+  const paid = useRef(false)
+
+  // ラウンドや こうかんで てが かわったら えらびなおし
+  useEffect(() => {
+    setSel([])
+  }, [st.round, st.used[me], st.phase])
+
+  // おと／ポイント
+  const seqRef = useRef(st.seq)
+  useEffect(() => {
+    if (seqRef.current === st.seq) return
+    seqRef.current = st.seq
+    if (st.phase === 'show') {
+      ;(st.roundWinners ?? []).includes(me) ? sfx.win() : sfx.lose()
+    } else if (st.phase === 'over') {
+      if ((st.champions ?? []).includes(me) && !paid.current) {
+        paid.current = true
+        addPoints(WIN_POINTS)
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [st.seq])
+
+  function toggle(c: number) {
+    if (done || st.phase !== 'exchange') return
+    sfx.tap()
+    setSel((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c]))
+  }
+
+  const others = st.players.filter((p) => p.id !== me)
+
+  return (
+    <div className="pk-table">
+      <div className="pk-topbar">
+        <RoleButton />
+        <span className="pk-round">
+          ラウンド {Math.min(st.round, st.rounds)}/{st.rounds}
+        </span>
+        <span className="pk-wins">
+          {st.players.map((p) => (
+            <span key={p.id} className={p.id === me ? 'me' : ''}>
+              {p.id === me ? 'あなた' : p.name.replace('CPU ', '')} {'⭐'.repeat(st.wins[p.id] ?? 0) || '・'}
+            </span>
+          ))}
+        </span>
+      </div>
+
+      {st.phase === 'exchange' && (
+        <>
+          <div className="pk-others">
+            {others.map((p) => (
+              <div key={p.id} className={`pk-other${st.done[p.id] ? ' done' : ''}`}>
+                <span className="pk-other-name">
+                  {p.cpu ? '🤖' : '👤'} {p.name}
+                </span>
+                <span className="pk-other-backs">
+                  {Array.from({ length: HAND_SIZE }, (_, i) => (
+                    <CardBack key={i} width={16} />
+                  ))}
+                </span>
+                <span className="pk-other-state">
+                  {st.done[p.id] ? '✋ しょうぶ！' : `🔄 こうかん ${st.used[p.id] ?? 0}/${st.exchanges}`}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="pk-now">
+            いまの やく：
+            <b>
+              {nowRole.emoji} {nowRole.name}
+            </b>
+            <small>（たいりょく ごうけい {now.sum}）</small>
+          </div>
+
+          <div className="pk-hand">
+            {hand.map((c) => (
+              <div key={c} className={`pk-slot${sel.includes(c) ? ' sel' : ''}`}>
+                {sel.includes(c) && <span className="pk-swap-badge">こうかん</span>}
+                <PressCard card={cards[c]} photo={photoOf(cards[c])} width={cardW} onTap={() => toggle(c)} />
+                <CardTag c={cards[c]} />
+              </div>
+            ))}
+          </div>
+
+          {!done ? (
+            <div className="pk-actions">
+              <p className="pk-help">
+                こうかん したい カードを タップ（あと {left}かい こうかん できる）。ながおしで 大きく 見られるよ
+              </p>
+              <button
+                type="button"
+                className="btn btn-big btn-primary"
+                disabled={!sel.length}
+                onClick={() => {
+                  sfx.tap()
+                  onAct({ type: 'swap', cards: sel })
+                }}
+              >
+                🔄 {sel.length ? `${sel.length}まい こうかん する` : 'カードを えらんでね'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-big pk-stay"
+                onClick={() => {
+                  sfx.tap()
+                  onAct({ type: 'stay' })
+                }}
+              >
+                ✋ これで しょうぶ！
+              </button>
+            </div>
+          ) : (
+            <p className="pk-wait">⏳ みんなが そろうのを まっているよ…</p>
+          )}
+        </>
+      )}
+
+      {st.phase === 'show' && st.show && (
+        <div className="pk-show">
+          <p className="pk-show-title">
+            {(st.roundWinners ?? []).length > 1
+              ? `🤝 ${(st.roundWinners ?? []).map(name).join('と ')}の ひきわけ！`
+              : `🏆 ${name(st.roundWinners?.[0])}の かち！`}
+          </p>
+          {st.show.map((x, i) => {
+            const role = roleOf(x.rank)
+            const win = (st.roundWinners ?? []).includes(x.pid)
+            return (
+              <div key={x.pid} className={`pk-show-row${win ? ' win' : ''}${x.pid === me ? ' me' : ''}`}>
+                <div className="pk-show-head">
+                  <span className="pk-show-rank">{win ? '👑' : `${i + 1}`}</span>
+                  <b>{name(x.pid)}</b>
+                  <span className="pk-show-role">
+                    {role.emoji} {role.name}
+                  </span>
+                  <small>❤️{x.sum}</small>
+                </div>
+                <div className="pk-show-cards">
+                  {x.hand.map((c) => (
+                    <div key={c} className="pk-show-card">
+                      <PressCard card={cards[c]} photo={photoOf(cards[c])} width={Math.floor((W - 40) / 5) - 4} />
+                      <CardTag c={cards[c]} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
+          {canNext ? (
+            <button
+              type="button"
+              className="btn btn-big btn-primary"
+              onClick={() => {
+                sfx.tap()
+                onAct({ type: 'next' })
+              }}
+            >
+              {st.round >= st.rounds ? '🏁 けっかを 見る' : `▶ ラウンド ${st.round + 1}へ`}
+            </button>
+          ) : (
+            <p className="pk-wait">⏳ へやを つくった ひとが すすめるのを まってね</p>
+          )}
+        </div>
+      )}
+
+      {st.phase === 'over' && (
+        <div className={`po-result ${(st.champions ?? []).includes(me) ? 'win' : 'lose'}`}>
+          <b>
+            {(st.champions ?? []).includes(me)
+              ? (st.champions ?? []).length > 1
+                ? '🏆 ゆうしょう（ひきわけ）！'
+                : '🏆 あなたの ゆうしょう！'
+              : `${(st.champions ?? []).map(name).join('と ')}の ゆうしょう！`}
+          </b>
+          {(st.champions ?? []).includes(me) && <p className="pk-points">🎁 虫ポイント +{WIN_POINTS}</p>}
+          <ol>
+            {[...st.players]
+              .sort((a, b) => (st.wins[b.id] ?? 0) - (st.wins[a.id] ?? 0))
+              .map((p) => (
+                <li key={p.id}>
+                  {p.id === me ? 'あなた' : p.name}：{st.wins[p.id] ?? 0}かい かち
+                </li>
+              ))}
+          </ol>
+          <div className="po-result-btns">
+            {onAgain && (
+              <button className="btn btn-big btn-primary" onClick={onAgain}>
+                🔁 もういちど
+              </button>
+            )}
+            <button className="btn btn-big" onClick={onQuit}>
+              おわる
+            </button>
+          </div>
+        </div>
+      )}
+
+      {st.phase !== 'over' && (
+        <button className="btn btn-ghost po-quit" onClick={onQuit}>
+          🏳️ やめる
+        </button>
+      )}
+    </div>
+  )
+}
+
+// -------------------------------------------------------------
+type Phase = 'menu' | 'rules' | 'cpu' | 'netName' | 'netMenu' | 'netJoin' | 'netRoom' | 'net'
+
+export function PokerPage({ bugs, onGoCapture }: Props) {
+  const [phase, setPhase] = useState<Phase>('menu')
+  const [exchanges, setExchanges] = useState(() => (loadStr(EXCH_KEY, '1') === '2' ? 2 : 1))
+  const [cpuCount, setCpuCount] = useState(2)
+  const [notice, setNotice] = useState<string | null>(null)
+  const photoByBug = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const b of bugs) m.set(b.id, mainPhoto(b))
+    return m
+  }, [bugs])
+
+  function go(p: Phase) {
+    sfx.tap()
+    setNotice(null)
+    setPhase(p)
+  }
+
+  // ---------- コンピューター ----------
+  const [cards, setCards] = useState<PKCard[]>([])
+  const [st, setSt] = useState<PKState | null>(null)
+  const [gameNo, setGameNo] = useState(0)
+
+  function startCpu() {
+    const players: PKPlayer[] = [
+      { id: ME, name: 'あなた' },
+      ...['てんとう', 'かぶと', 'とんぼ'].slice(0, cpuCount).map((n, i) => ({ id: `cpu${i}`, name: `CPU ${n}`, cpu: true })),
+    ]
+    const deck = buildDeck(bugs, deckNeed(players.length))
+    setCards(deck)
+    setSt(createPoker(deck.length, players, exchanges))
+    setGameNo((n) => n + 1)
+    sfx.battleStart()
+    setPhase('cpu')
+  }
+  // コンピューターは すこし まって こうかんする（1人ずつ）
+  useEffect(() => {
+    if (phase !== 'cpu' || !st || st.phase !== 'exchange') return
+    const p = st.players.find((x) => x.cpu && !st.done[x.id])
+    if (!p) return
+    const t = setTimeout(() => setSt((s) => (s ? applyAction(s, cards, p.id, cpuChoice(s, cards, p.id)) : s)), 1300)
+    return () => clearTimeout(t)
+  }, [phase, st, cards])
+
+  // ---------- つうしん ----------
+  const [name, setName] = useState(() => loadStr(NAME_KEY, ''))
+  const [codeInput, setCodeInput] = useState('')
+  const [code, setCode] = useState<string | null>(null)
+  const [uid, setUid] = useState<string>('')
+  const [room, setRoom] = useState<PKRoom | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [gone, setGone] = useState(false)
+  const unsub = useRef<(() => void) | null>(null)
+  const seen = useRef(new Map<string, number>())
+  useEffect(() => () => unsub.current?.(), [])
+
+  function watch(c: string, me: string) {
+    unsub.current?.()
+    seen.current = new Map()
+    setGone(false)
+    unsub.current = watchPKRoom(c, (rm) => {
+      if (!rm || (rm.status === 'playing' && !rm.members[rm.host])) {
+        setGone(true)
+        return
+      }
+      setRoom(rm)
+      if (rm.status === 'playing') setPhase('net')
+      if (rm.host === me) hostStep(c, rm, seen.current)
+    })
+  }
+  async function doCreate() {
+    setBusy(true)
+    setNotice(null)
+    try {
+      const me = await myUid()
+      const c = await createPKRoom(name.trim(), exchanges)
+      setUid(me)
+      setCode(c)
+      setPhase('netRoom')
+      watch(c, me)
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'へやを つくれませんでした。')
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function doJoin() {
+    const c = normalizeRoomCode(codeInput)
+    if (c.length < ROOM_CODE_MIN) return setNotice('あいことば（えいごの ことば）を 入れてね。')
+    setBusy(true)
+    setNotice(null)
+    try {
+      const me = await myUid()
+      await joinPKRoom(c, name.trim())
+      setUid(me)
+      setCode(c)
+      setPhase('netRoom')
+      watch(c, me)
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'はいれませんでした。')
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function doStart() {
+    if (!room || !code) return
+    const members = memberList(room)
+    if (members.length < 2) return setNotice('あと 1人 いじょう まってね。')
+    setBusy(true)
+    try {
+      const deck = buildDeck(bugs, deckNeed(members.length))
+      const ids = [...new Set(deck.map((c) => c.bugId))]
+      const photos = await Promise.all(ids.map((id) => compressImage(photoByBug.get(id) ?? '', 96, 5000).catch(() => '')))
+      const withP = deck.map((c) => ({ ...c, p: ids.indexOf(c.bugId) }))
+      const state = createPoker(withP.length, members, room.exchanges)
+      await startPKRoom(code, withP, photos, state)
+      sfx.battleStart()
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'はじめられませんでした。')
+    } finally {
+      setBusy(false)
+    }
+  }
+  function leaveNet() {
+    if (code && uid) leavePKRoom(code, uid, room?.host === uid)
+    unsub.current?.()
+    unsub.current = null
+    setCode(null)
+    setRoom(null)
+    setPhase('menu')
+  }
+
+  // ===================== がめん =====================
+  if (bugs.length < MIN_BUGS) {
+    return (
+      <div className="po-page">
+        <p className="po-lead">
+          ポーカーは 虫が {MIN_BUGS}ひき いると あそべるよ。いまは {bugs.length}ひき。
+        </p>
+        <button className="btn btn-big btn-primary" onClick={onGoCapture}>
+          📷 虫を しらべに いく
+        </button>
+      </div>
+    )
+  }
+
+  if (phase === 'cpu' && st) {
+    return (
+      <Table
+        key={gameNo}
+        st={st}
+        cards={cards}
+        photoOf={(c) => photoByBug.get(c.bugId)}
+        me={ME}
+        canNext
+        onAct={(a) => setSt((s) => (s ? applyAction(s, cards, ME, a) : s))}
+        onQuit={() => {
+          setSt(null)
+          setPhase('menu')
+        }}
+        onAgain={startCpu}
+      />
+    )
+  }
+
+  if (phase === 'net' && room?.state && uid) {
+    const rc = room.cards ?? []
+    return (
+      <>
+        {gone && room.state.phase !== 'over' && <p className="po-notice">へやが なくなりました…</p>}
+        <Table
+          key={room.createdAt}
+          st={room.state}
+          cards={rc}
+          photoOf={(c) => (c.p !== undefined ? room.photos?.[c.p] : undefined) || photoByBug.get(c.bugId)}
+          me={uid}
+          canNext={room.host === uid}
+          onAct={(a) => code && sendPKAct(code, uid, a)}
+          onQuit={leaveNet}
+        />
+      </>
+    )
+  }
+
+  const exchPicker = (
+    <div className="po-mode">
+      <span className="po-mode-title">こうかん できる かいすう</span>
+      <div className="po-mode-btns">
+        {[1, 2].map((n) => (
+          <button
+            key={n}
+            type="button"
+            className={exchanges === n ? 'on' : ''}
+            onClick={() => {
+              setExchanges(n)
+              saveStr(EXCH_KEY, String(n))
+              sfx.tap()
+            }}
+          >
+            🔄 {n}かい
+            <small>{n === 1 ? 'ドキドキ！ いっぱつ しょうぶ' : 'やくが そろいやすい'}</small>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+
+  if (phase === 'rules') {
+    return (
+      <div className="po-page po-rules">
+        <h2 className="po-h2">📖 ポーカーの あそびかた</h2>
+        <ol>
+          <li>みんなに カードを 5まい くばる。</li>
+          <li>
+            いらない カードを タップして えらび、「こうかん」で 山の カードと とりかえる。こうかん できるのは 1かい か 2かい（さいしょに えらぶ）。
+          </li>
+          <li>こうかんが おわったら「✋ これで しょうぶ！」。こうかん しないで しょうぶ しても いいよ。</li>
+          <li>みんなが そろったら カードを 見せあって、いちばん つよい やくの ひとの かち！</li>
+          <li>
+            <b>目（もく）</b>は トランプの マーク、<b>たいりょく</b>は すうじ の かわり。やくは「📜 やく」ボタンで いつでも 見られるよ。
+          </li>
+          <li>おなじ やく どうしは、たいりょくの ごうけいが おおきい ほうが かち。</li>
+          <li>{ROUNDS}ラウンド しょうぶ して、いちばん かった ひとが ゆうしょう！ 虫ポイントが もらえるよ。</li>
+        </ol>
+        <RoleButton />
+        <button className="btn btn-ghost po-back" onClick={() => go('menu')}>
+          ← もどる
+        </button>
+      </div>
+    )
+  }
+
+  if (phase === 'netName') {
+    return (
+      <div className="po-page net-battle-menu">
+        <h2 className="po-h2">📡 あなたの なまえ</h2>
+        <input
+          className="net-battle-input"
+          value={name}
+          maxLength={10}
+          placeholder="なまえ（10もじまで）"
+          onChange={(e) => {
+            setName(e.target.value)
+            saveStr(NAME_KEY, e.target.value)
+          }}
+        />
+        {notice && <p className="story-notice">{notice}</p>}
+        <button className="btn btn-big btn-primary" onClick={() => (name.trim() ? go('netMenu') : setNotice('なまえを 入れてね。'))}>
+          つぎへ 👉
+        </button>
+        <button className="btn btn-ghost po-back" onClick={() => go('menu')}>
+          ← もどる
+        </button>
+      </div>
+    )
+  }
+
+  if (phase === 'netMenu') {
+    return (
+      <div className="po-page net-battle-menu">
+        <h2 className="po-h2">📡 へやを つくる？ はいる？</h2>
+        {exchPicker}
+        <div className="net-battle-menu-actions">
+          <button className="btn btn-big btn-primary" disabled={busy} onClick={doCreate}>
+            🆕 じぶんで つくる
+          </button>
+          <button className="btn btn-big" disabled={busy} onClick={() => go('netJoin')}>
+            🔑 つくってもらう
+          </button>
+        </div>
+        <p className="po-small">こうかんの かいすうは へやを つくった ひとの ものに なるよ。</p>
+        {notice && <p className="story-notice">{notice}</p>}
+        <button className="btn btn-ghost po-back" onClick={() => go('netName')}>
+          ← もどる
+        </button>
+      </div>
+    )
+  }
+
+  if (phase === 'netJoin') {
+    return (
+      <div className="po-page net-battle-menu">
+        <h2 className="po-h2">あいことばを 入れてね</h2>
+        <RoomWordInput value={codeInput} onChange={setCodeInput} />
+        {notice && <p className="story-notice">{notice}</p>}
+        <button className="btn btn-big btn-primary" disabled={busy} onClick={doJoin}>
+          {busy ? 'じゅんびちゅう…' : 'はいる 🚪'}
+        </button>
+        <button className="btn btn-ghost po-back" onClick={() => go('netMenu')}>
+          ← もどる
+        </button>
+      </div>
+    )
+  }
+
+  if ((phase === 'netRoom' || phase === 'net') && code) {
+    const members = room ? memberList(room) : []
+    const isHost = room?.host === uid
+    return (
+      <div className="po-page net-battle-menu">
+        <h2 className="po-h2">
+          あつまっています（{members.length}/{MAX_PLAYERS}人）
+        </h2>
+        <RoomWordCard code={code} note="この ことばを みんなに つたえてね。「カードゲーム」→「ポーカー」→「つうしん」から はいるよ。" />
+        <ul className="po-members">
+          {members.map((m) => (
+            <li key={m.id}>
+              {m.id === room?.host ? '👑' : '👤'} {m.name}
+              {m.id === uid ? '（あなた）' : ''}
+            </li>
+          ))}
+        </ul>
+        {room && <p className="po-small">ルール：こうかん {room.exchanges}かい／{ROUNDS}ラウンド</p>}
+        {gone && <p className="story-notice">へやが なくなりました。</p>}
+        {notice && <p className="story-notice">{notice}</p>}
+        {isHost ? (
+          <button className="btn btn-big btn-primary" disabled={busy || members.length < 2} onClick={doStart}>
+            {busy ? 'じゅんびちゅう…' : members.length < 2 ? 'ともだちを まっています…' : `▶ ${members.length}人で はじめる`}
+          </button>
+        ) : (
+          <p className="po-small">へやを つくった ひとが はじめるのを まってね</p>
+        )}
+        <button className="btn btn-ghost po-back" onClick={leaveNet}>
+          ← やめる
+        </button>
+      </div>
+    )
+  }
+
+  // ---------- メニュー ----------
+  return (
+    <div className="po-page">
+      <div className="pk-menu-top">
+        <RoleButton />
+      </div>
+      {exchPicker}
+      <div className="po-mode">
+        <span className="po-mode-title">コンピューターの 人数</span>
+        <div className="po-mode-btns three">
+          {[1, 2, 3].map((n) => (
+            <button key={n} type="button" className={cpuCount === n ? 'on' : ''} onClick={() => (setCpuCount(n), sfx.tap())}>
+              {'🤖'.repeat(n)}
+              <small>{n}人</small>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="game-menu">
+        <button className="game-card battle" onClick={startCpu}>
+          <span className="game-emoji">🤖</span>
+          <span className="game-title">コンピューターと あそぶ</span>
+          <span className="game-desc">あなた ＋ コンピューター {cpuCount}人</span>
+        </button>
+        <button className="game-card battle" onClick={() => go('netName')}>
+          <span className="game-emoji">📡</span>
+          <span className="game-title">つうしんで あそぶ</span>
+          <span className="game-desc">2〜{MAX_PLAYERS}人。あいことばで みんなで</span>
+        </button>
+        <button className="game-card story" onClick={() => go('rules')}>
+          <span className="game-emoji">📖</span>
+          <span className="game-title">あそびかた</span>
+          <span className="game-desc">5まいで やくを つくろう！ {ROUNDS}ラウンド しょうぶ</span>
+        </button>
+      </div>
+    </div>
+  )
+}

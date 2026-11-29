@@ -1,0 +1,332 @@
+// =============================================================
+//  ちょうむしポーカー（カードバトルの カードで あそぶ ポーカー）
+// -------------------------------------------------------------
+//  ・1人 5まい。いらない カードを えらんで こうかん（1かい か 2かい：さいしょに えらぶ）
+//  ・みんな いっせいに こうかんして、ぜんいん「これで しょうぶ」したら 見せあう
+//  ・目（もく）＝トランプの マーク、たいりょく＝すうじ。かけ（チップ）は なし
+//  ・3ラウンド しょうぶ。いちばん かった ひとが ゆうしょう
+//  ・おなじ やく どうしは たいりょくの ごうけい → レアの おおさで くらべる
+// =============================================================
+import type { Card, Tier } from '../cardGame/cards'
+
+export interface PKCard extends Card {
+  p?: number // しゃしんの ばんごう（つうしん よう）
+}
+
+export interface PKPlayer {
+  id: string
+  name: string
+  cpu?: boolean
+}
+
+export type PKPhase = 'exchange' | 'show' | 'over'
+
+export interface PKShow {
+  pid: string
+  hand: number[]
+  rank: number
+  sum: number
+  rare: number
+}
+
+export interface PKState {
+  players: PKPlayer[]
+  hands: Record<string, number[]>
+  pile: number[]
+  discard: number[]
+  exchanges: number // 1ラウンドで こうかん できる かいすう（1 か 2）
+  used: Record<string, number> // この ラウンドで こうかんした かいすう
+  done: Record<string, boolean> // 「これで しょうぶ」した
+  round: number
+  rounds: number
+  wins: Record<string, number>
+  phase: PKPhase
+  show?: PKShow[] // 見せあい（つよい じゅん）
+  roundWinners?: string[]
+  champions?: string[]
+  seq: number
+  seed: number
+}
+
+export type PKAction =
+  | { type: 'swap'; cards: number[] } // えらんだ カードを こうかん
+  | { type: 'stay' } // これで しょうぶ
+  | { type: 'next' } // つぎの ラウンドへ（見せあいの あと）
+
+export const HAND_SIZE = 5
+export const ROUNDS = 3
+export const MAX_PLAYERS = 4
+
+// -------------------------------------------------------------
+//  やく（よわい → つよい）
+// -------------------------------------------------------------
+export interface Role {
+  rank: number
+  key: string
+  emoji: string
+  name: string
+  how: string
+}
+export const ROLES: Role[] = [
+  { rank: 1, key: 'nashi', emoji: '🍃', name: 'やくなし', how: 'なにも そろっていない' },
+  { rank: 2, key: 'futago', emoji: '👫', name: 'ふたご', how: 'おなじ たいりょくが 2まい' },
+  { rank: 3, key: 'futago2', emoji: '👯', name: 'ふたご×2', how: 'おなじ たいりょくの 2まいくみが 2つ' },
+  { rank: 4, key: 'mitsugo', emoji: '💪', name: 'みつご', how: 'おなじ たいりょくが 3まい' },
+  { rank: 5, key: 'ouchi', emoji: '🏠', name: 'おうち', how: 'おなじ 目 3まい ＋ べつの おなじ 目 2まい' },
+  { rank: 6, key: 'kaidan', emoji: '🪜', name: 'たいりょくかいだん', how: 'たいりょくが 5だんの かいだん（れい：60・65・70・75・80）' },
+  { rank: 7, key: 'yotsugo', emoji: '🍀', name: 'よつご', how: 'おなじ たいりょくが 4まい' },
+  { rank: 8, key: 'gokyoudai', emoji: '🌈', name: 'ごきょうだい', how: 'おなじ 目が 5まい' },
+  { rank: 9, key: 'royal', emoji: '👑', name: 'ちょうむしロイヤル', how: 'おなじ 目 5まいで、たいりょくが かいだん' },
+]
+export const roleOf = (rank: number): Role => ROLES.find((r) => r.rank === rank) ?? ROLES[0]
+
+const TIER_POINT: Record<Tier, number> = { N: 0, R: 1, SR: 2, UR: 3 }
+
+// 5まいの やくを しらべる（4まい いかでも つかえる：とちゅうの「いまの やく」）
+export function evaluate(cards: PKCard[], hand: number[]): { rank: number; sum: number; rare: number } {
+  const cs = hand.map((i) => cards[i]).filter(Boolean)
+  const hp = new Map<number, number>()
+  const od = new Map<string, number>()
+  let sum = 0
+  let rare = 0
+  for (const c of cs) {
+    hp.set(c.hp, (hp.get(c.hp) ?? 0) + 1)
+    od.set(c.order, (od.get(c.order) ?? 0) + 1)
+    sum += c.hp
+    rare += TIER_POINT[c.tier] ?? 0
+  }
+  const hc = [...hp.values()].sort((a, b) => b - a)
+  const oc = [...od.values()].sort((a, b) => b - a)
+  const vs = [...hp.keys()].sort((a, b) => a - b)
+  const five = cs.length === HAND_SIZE
+  const straight = five && vs.length === 5 && vs.every((v, i) => i === 0 || v - vs[i - 1] === 5)
+  const flush = five && oc[0] === 5
+  let rank = 1
+  if (flush && straight) rank = 9
+  else if (flush) rank = 8
+  else if (hc[0] >= 4) rank = 7
+  else if (straight) rank = 6
+  else if (oc[0] === 3 && oc[1] === 2) rank = 5
+  else if (hc[0] === 3) rank = 4
+  else if (hc[0] === 2 && hc[1] === 2) rank = 3
+  else if (hc[0] === 2) rank = 2
+  return { rank, sum, rare }
+}
+
+// つよい ほうが プラス
+export function compareShow(a: { rank: number; sum: number; rare: number }, b: { rank: number; sum: number; rare: number }): number {
+  return a.rank - b.rank || a.sum - b.sum || a.rare - b.rare
+}
+
+// -------------------------------------------------------------
+//  らんすう（つうしんでも おなじ けっかに なる ように seed つき）
+// -------------------------------------------------------------
+function rng(seed: number) {
+  let s = seed >>> 0 || 1
+  return {
+    next(): number {
+      s = (s + 0x6d2b79f5) >>> 0
+      let t = s
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    },
+    get seed() {
+      return s
+    },
+  }
+}
+function shuffle<T>(xs: T[], r: { next(): number }): T[] {
+  const a = [...xs]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(r.next() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+const clone = (st: PKState): PKState => JSON.parse(JSON.stringify(st))
+
+// ラウンドの はじめ：カードを ぜんぶ あつめて まぜて 5まいずつ くばる
+function deal(st: PKState, cardCount: number, r: { next(): number }) {
+  const deck = shuffle(
+    Array.from({ length: cardCount }, (_, i) => i),
+    r,
+  )
+  st.hands = {}
+  for (const p of st.players) st.hands[p.id] = deck.splice(0, HAND_SIZE)
+  st.pile = deck
+  st.discard = []
+  st.used = {}
+  st.done = {}
+  for (const p of st.players) {
+    st.used[p.id] = 0
+    st.done[p.id] = false
+  }
+  st.show = undefined
+  st.roundWinners = undefined
+  st.phase = 'exchange'
+}
+
+export function createPoker(
+  cardCount: number,
+  players: PKPlayer[],
+  exchanges: number,
+  seed = Date.now() & 0x7fffffff,
+): PKState {
+  const r = rng(seed)
+  const st: PKState = {
+    players,
+    hands: {},
+    pile: [],
+    discard: [],
+    exchanges: exchanges === 2 ? 2 : 1,
+    used: {},
+    done: {},
+    round: 1,
+    rounds: ROUNDS,
+    wins: Object.fromEntries(players.map((p) => [p.id, 0])),
+    phase: 'exchange',
+    seq: 1,
+    seed: 0,
+  }
+  deal(st, cardCount, r)
+  st.seed = r.seed
+  return st
+}
+
+// つうしんで とどいた じょうたいを なおす（からの はいれつ・false は とどかない）
+export function hydratePK(raw: PKState): PKState {
+  const s = raw as Partial<PKState>
+  const players = s.players ?? []
+  const hands: Record<string, number[]> = {}
+  const used: Record<string, number> = {}
+  const done: Record<string, boolean> = {}
+  const wins: Record<string, number> = {}
+  for (const p of players) {
+    hands[p.id] = s.hands?.[p.id] ?? []
+    used[p.id] = s.used?.[p.id] ?? 0
+    done[p.id] = s.done?.[p.id] ?? false
+    wins[p.id] = s.wins?.[p.id] ?? 0
+  }
+  return {
+    players,
+    hands,
+    pile: s.pile ?? [],
+    discard: s.discard ?? [],
+    exchanges: s.exchanges ?? 1,
+    used,
+    done,
+    round: s.round ?? 1,
+    rounds: s.rounds ?? ROUNDS,
+    wins,
+    phase: s.phase ?? 'exchange',
+    show: s.show?.map((x) => ({ ...x, hand: x.hand ?? [] })),
+    roundWinners: s.roundWinners,
+    champions: s.champions,
+    seq: s.seq ?? 0,
+    seed: s.seed ?? 1,
+  }
+}
+
+// 山が たりなければ、すてた カードを まぜて 山に もどす
+function drawOne(st: PKState, r: { next(): number }): number | undefined {
+  if (!st.pile.length && st.discard.length) {
+    st.pile = shuffle(st.discard, r)
+    st.discard = []
+  }
+  return st.pile.shift()
+}
+
+// ぜんいん そろったら 見せあい
+function maybeShow(st: PKState, cards: PKCard[]) {
+  if (st.phase !== 'exchange' || !st.players.every((p) => st.done[p.id])) return
+  const show = st.players
+    .map((p) => ({ pid: p.id, hand: st.hands[p.id] ?? [], ...evaluate(cards, st.hands[p.id] ?? []) }))
+    .sort((a, b) => -compareShow(a, b))
+  st.show = show
+  const best = show[0]
+  st.roundWinners = show.filter((x) => compareShow(x, best) === 0).map((x) => x.pid)
+  for (const w of st.roundWinners) st.wins[w] = (st.wins[w] ?? 0) + 1
+  st.phase = 'show'
+}
+
+export function applyAction(input: PKState, cards: PKCard[], pid: string, act: PKAction): PKState {
+  if (!input.players.some((p) => p.id === pid)) return input
+  const st = clone(input)
+  const r = rng(st.seed)
+  if (act.type === 'next') {
+    if (st.phase !== 'show') return input
+    if (st.round >= st.rounds) {
+      const max = Math.max(...st.players.map((p) => st.wins[p.id] ?? 0))
+      st.champions = st.players.filter((p) => (st.wins[p.id] ?? 0) === max).map((p) => p.id)
+      st.phase = 'over'
+    } else {
+      st.round += 1
+      deal(st, cards.length, r)
+    }
+  } else {
+    if (st.phase !== 'exchange' || st.done[pid]) return input
+    if (act.type === 'swap') {
+      const hand = st.hands[pid] ?? []
+      const pick = [...new Set(act.cards)].filter((c) => hand.includes(c))
+      if (!pick.length || (st.used[pid] ?? 0) >= st.exchanges) return input
+      // あたらしい カードは もとの ばしょに いれる（山が たりない ときは そのまま）
+      st.hands[pid] = hand.map((c) => {
+        if (!pick.includes(c)) return c
+        const n = drawOne(st, r)
+        if (n === undefined) return c
+        st.discard.push(c)
+        return n
+      })
+      st.used[pid] = (st.used[pid] ?? 0) + 1
+      if (st.used[pid] >= st.exchanges) st.done[pid] = true
+    } else {
+      st.done[pid] = true
+    }
+    maybeShow(st, cards)
+  }
+  st.seq += 1
+  st.seed = r.seed
+  return st
+}
+
+// とちゅうで ぬけた ひと
+export function removePlayer(input: PKState, cards: PKCard[], pid: string): PKState {
+  if (!input.players.some((p) => p.id === pid) || input.phase === 'over') return input
+  const st = clone(input)
+  st.players = st.players.filter((p) => p.id !== pid)
+  st.pile.push(...(st.hands[pid] ?? []))
+  delete st.hands[pid]
+  if (st.players.length <= 1) {
+    st.champions = st.players.map((p) => p.id)
+    st.phase = 'over'
+  } else maybeShow(st, cards)
+  st.seq += 1
+  return st
+}
+
+// -------------------------------------------------------------
+//  コンピューター：やくに なっている カードを のこして、のこりを こうかん
+// -------------------------------------------------------------
+export function cpuChoice(st: PKState, cards: PKCard[], pid: string): PKAction {
+  const hand = st.hands[pid] ?? []
+  const now = evaluate(cards, hand)
+  if (now.rank >= 3 || (st.used[pid] ?? 0) >= st.exchanges) return { type: 'stay' }
+  const byHp = new Map<number, number[]>()
+  const byOrder = new Map<string, number[]>()
+  for (const c of hand) {
+    const k = cards[c]
+    byHp.set(k.hp, [...(byHp.get(k.hp) ?? []), c])
+    byOrder.set(k.order, [...(byOrder.get(k.order) ?? []), c])
+  }
+  const sameOrder = [...byOrder.values()].sort((a, b) => b.length - a.length)[0] ?? []
+  let keep: number[]
+  if (sameOrder.length === 4) keep = sameOrder // あと 1まいで ごきょうだい
+  else {
+    keep = [...byHp.values()].filter((g) => g.length >= 2).flat()
+    // なにも なければ たいりょくの たかい 2まいを のこす
+    if (!keep.length) keep = [...hand].sort((a, b) => cards[b].hp - cards[a].hp).slice(0, 2)
+  }
+  const swap = hand.filter((c) => !keep.includes(c))
+  return swap.length ? { type: 'swap', cards: swap } : { type: 'stay' }
+}
