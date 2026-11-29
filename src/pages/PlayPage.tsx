@@ -13,6 +13,7 @@ import { RacePageOld } from './RacePageOld'
 import { NetBattlePage } from './NetBattlePage'
 import { CardGamePage } from './CardGamePage'
 import { PokerPage } from './PokerPage'
+import { SpeedPage } from './SpeedPage'
 import { PageOnePage } from './PageOnePage'
 import { sfx } from '../lib/sound'
 import { guardLock } from '../lib/childLock'
@@ -27,7 +28,7 @@ interface Props {
 // 画面（Game）→ チャイルドロックの 項目キー（メニューは null）
 const LOCK_KEY: Partial<Record<string, string>> = {
   quiz: 'quiz', battleQuiz: 'battleQuiz', kentei: 'kentei', shop: 'shop', story: 'story', dojo: 'dojo', dojoAdult: 'dojoAdult', dojoChouchou: 'dojoChouchou',
-  battle: 'battle', battleOld: 'battleOld', net: 'net', race: 'race', raceOld: 'raceOld', cardGame: 'cardGame', pageOne: 'pageOne', poker: 'poker',
+  battle: 'battle', battleOld: 'battleOld', net: 'net', race: 'race', raceOld: 'raceOld', cardGame: 'cardGame', pageOne: 'pageOne', poker: 'poker', speed: 'speed',
 }
 
 // ゲーム → クイズ／ストーリー（ストーリーモード／わざ道場）／バトル／レース。
@@ -53,6 +54,7 @@ type Game =
   | 'cardMenu'
   | 'cardGame'
   | 'poker'
+  | 'speed'
   | 'pageOne'
 
 // 「ゲーム」ページ。クイズ・ストーリー・バトル・レースを えらべる。
@@ -292,6 +294,11 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
           <span className="game-title">ちょうむしポーカー</span>
           <span className="game-desc">5まいで やくを つくろう！ おなじ 目・おなじ たいりょくを そろえて しょうぶ</span>
         </button>
+        <button className="game-card battle" onClick={() => go('speed')}>
+          <span className="game-emoji">⚡</span>
+          <span className="game-title">ちょうむしスピード</span>
+          <span className="game-desc">はやい ものがち！「スピー…ド！」で おなじ 目・たいりょくを どんどん だそう</span>
+        </button>
       </div>,
     )
   }
@@ -303,6 +310,15 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
       'カードゲーム',
       header('⚔️ ちょうむしカードバトル', 'デッキ 4まいで たいせん！'),
       <CardGamePage bugs={bugs} onGoCapture={onGoCapture} />,
+    )
+  }
+
+  if (game === 'speed') {
+    return frame(
+      'cardMenu',
+      'カードゲーム',
+      header('⚡ ちょうむしスピード', 'はやい ものがち！ おなじ 目 か たいりょく なら だせる'),
+      <SpeedPage bugs={bugs} onGoCapture={onGoCapture} />,
     )
   }
 
@@ -369,7 +385,7 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
         <button className="game-card battle" onClick={() => go('cardMenu')}>
           <span className="game-emoji">🃏</span>
           <span className="game-title">カードゲーム</span>
-          <span className="game-desc">カードバトル・ページワン・ポーカー。図鑑の 虫が カードに！</span>
+          <span className="game-desc">カードバトル・ページワン・ポーカー・スピード。図鑑の 虫が カードに！</span>
         </button>
         <button className="game-card race" onClick={() => go('race')}>
           <span className="game-emoji">🏁</span>
