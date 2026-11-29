@@ -57,6 +57,12 @@ interface Props {
 const NAME_KEY = 'chomushi.netbattle.name'
 const MODE_KEY = 'chomushi.pageone.drawmode.v1'
 const HAND_KEY = 'chomushi.pageone.hand.v1'
+const SORT_KEY = 'chomushi.pageone.sort.v1'
+const VIEW_KEY = 'chomushi.pageone.view.v1'
+// てふだの ならべかた：ひいた じゅん（あたらしい カードが ひだりうえ）／目ごと／たいりょくの じゅん
+type HandSort = 'new' | 'order' | 'hp'
+// てふだの みかた：いちらん（ならべて ぜんぶ）／スライド（よこに スクロール）
+type HandView = 'list' | 'slide'
 const ME = 'me'
 
 function loadStr(key: string, fb: string): string {
@@ -155,7 +161,9 @@ export function eventText(e: POEvent, name: (pid?: string) => string, cards: PCa
     case 'play':
       return `${name(e.pid)}が ${c?.name ?? ''}（${c?.order} ❤️${c?.hp}）を だした${e.n ? '（ひいた カード）' : ''}`
     case 'draw':
-      return `${name(e.pid)}が 山から ${e.n}まい ひいた`
+      return e.card !== undefined && (e.n ?? 0) > 1
+        ? `${name(e.pid)}が 山から ${e.n}まい ひいて、${e.n}まいめで だせた`
+        : `${name(e.pid)}が 山から ${e.n}まい ひいた`
     case 'keep':
       return `だせなかったので てふだに いれた`
     case 'pass':
@@ -204,6 +212,14 @@ function Table({
 }) {
   const [shout, setShout] = useState<string | null>(null)
   const [missMsg, setMissMsg] = useState<string | null>(null)
+  // だせるまで ひく ルールで、なんまいめで だせたか（「このまま だせる！」の あいだ だす）
+  const [drawCount, setDrawCount] = useState<number | null>(null)
+  const [sortBy, setSortBy] = useState<HandSort>(() => {
+    const v = loadStr(SORT_KEY, 'new')
+    return v === 'order' || v === 'hp' ? v : 'new'
+  })
+  const [view, setView] = useState<HandView>(() => (loadStr(VIEW_KEY, 'list') === 'slide' ? 'slide' : 'list'))
+  const centerRef = useRef<HTMLDivElement>(null)
   const seqRef = useRef(0)
   const name = (pid?: string) =>
     pid === me ? 'あなた' : ([...st.players, ...(st.out ?? [])].find((p) => p.id === pid)?.name ?? '？')
@@ -238,23 +254,41 @@ function Table({
       setTimeout(() => setShout(null), 1300)
     } else if (st.log.some((e) => e.t === 'play')) sfx.hit()
     else if (st.log.some((e) => e.t === 'draw')) sfx.tap()
+    // だせるまで ひく：じぶんが ひいて だせたら「◯まいめで だせた！」
+    const myDraw = st.log.find((e) => e.t === 'draw' && e.pid === me)
+    if (myDraw && st.drawMode === 'until' && myDraw.card !== undefined && myDraw.n) {
+      setDrawCount(myDraw.n)
+      if (!miss && !call) {
+        setShout(`🎯 ${myDraw.n}まいめで\nだせた！`)
+        setTimeout(() => setShout(null), 1400)
+      }
+    } else if (st.log.some((e) => e.pid === me && e.t !== 'call')) {
+      setDrawCount(null)
+    }
+    // じぶんが ひいたら、山と ばの カードが 見える ところまで もどす（したに さがらない ように）
+    if (myDraw) centerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [st.seq])
 
   const handRef = useRef<HTMLDivElement>(null)
-  const myTurnNow = !st.winner && current(st)?.id === me
-  useEffect(() => {
-    if (myTurnNow) handRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }, [myTurnNow, st.seq])
 
   const top = topOf(st)
   const topCard = top !== undefined ? cards[top] : undefined
   const myTurn = !st.winner && current(st)?.id === me
-  // あたらしい カードが いちばん ひだりうえ
-  const hand = [...(st.hands[me] ?? [])].reverse()
+  // ひいた じゅん：あたらしい カードが いちばん ひだりうえ／目ごと／たいりょくの じゅん
+  const hand = sortHand([...(st.hands[me] ?? [])].reverse(), cards, sortBy)
   const drawnMine = st.drawn?.pid === me ? st.drawn.card : undefined
   const newCard = st.log.some((e) => e.t === 'draw' && e.pid === me) ? (st.hands[me] ?? [])[(st.hands[me] ?? []).length - 1] : undefined
-  const handW = Math.floor(Math.min(420, window.innerWidth - 24) / 3) - 8
+  const listW = Math.floor(Math.min(420, window.innerWidth - 24) / 3) - 8
+  const handW = view === 'slide' ? Math.min(170, Math.floor(listW * 1.35)) : listW
+
+  // スライドの ときは、ひいた カードが 見える ところまで よこに うごかす（がめんは うごかさない）
+  useEffect(() => {
+    if (view !== 'slide' || newCard === undefined) return
+    const box = handRef.current
+    const el = box?.querySelector<HTMLElement>(`[data-card="${newCard}"]`)
+    if (box && el) box.scrollTo({ left: Math.max(0, el.offsetLeft - box.clientWidth / 2 + el.clientWidth / 2), behavior: 'smooth' })
+  }, [view, newCard, st.seq])
   const ranking = st.winner
     ? [...st.players].sort((a, b) => (st.hands[a.id]?.length ?? 0) - (st.hands[b.id]?.length ?? 0))
     : []
@@ -284,7 +318,7 @@ function Table({
           ))}
       </div>
 
-      <div className="po-center">
+      <div className="po-center" ref={centerRef}>
         <div className="po-pile">
           <button
             type="button"
@@ -309,7 +343,9 @@ function Table({
       {!st.winner && (
         <p className={`po-turn${myTurn ? ' mine' : ''}`}>
           {drawnMine !== undefined
-              ? '✨ ひいた カードが そのまま だせるよ！'
+              ? drawCount && st.drawMode === 'until'
+                ? `🎯 ${drawCount}まいめで だせた！ ひいた カードが そのまま だせるよ`
+                : '✨ ひいた カードが そのまま だせるよ！'
             : myTurn
               ? '✨ あなたの ばん！ だせる カードを タップ。なければ 山から ひこう'
               : `⏳ ${name(current(st)?.id)}の ばん`}
@@ -341,8 +377,57 @@ function Table({
       )}
       {iAmOut && !st.winner && <p className="po-turn">😢 まけ… みんなの ゲームを 見ていよう</p>}
 
-      <div className="po-hand" ref={handRef}>
+      <div className="po-handbar">
+        <div className="po-seg" role="group" aria-label="ならべかた">
+          <span className="po-seg-label">ならべかた</span>
+          {(
+            [
+              ['new', '🆕 ひいたじゅん'],
+              ['order', '🐞 目'],
+              ['hp', '❤️ たいりょく'],
+            ] as [HandSort, string][]
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              className={sortBy === k ? 'on' : ''}
+              onClick={() => {
+                sfx.tap()
+                setSortBy(k)
+                saveStr(SORT_KEY, k)
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="po-seg" role="group" aria-label="みかた">
+          <span className="po-seg-label">みかた</span>
+          {(
+            [
+              ['list', '▦ いちらん'],
+              ['slide', '↔ スライド'],
+            ] as [HandView, string][]
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              className={view === k ? 'on' : ''}
+              onClick={() => {
+                sfx.tap()
+                setView(k)
+                saveStr(VIEW_KEY, k)
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className={`po-hand${view === 'slide' ? ' slide' : ''}`} ref={handRef}>
         {hand.map((c) => (
+          <div key={c} data-card={c} className="po-hslot">
           <PressCard
             key={c}
             card={cards[c]}
@@ -366,9 +451,13 @@ function Table({
                 : undefined
             }
           />
+          </div>
         ))}
       </div>
-      <p className="po-count">てふだ {hand.length}まい（カードを ながおし すると 大きく 見られるよ）</p>
+      <p className="po-count">
+        てふだ {hand.length}まい（カードを ながおし すると 大きく 見られるよ
+        {view === 'slide' ? '・よこに スライドして ぜんぶ 見てね' : ''}）
+      </p>
 
       {st.winner && (
         <div className={`po-result ${st.winner === me ? 'win' : 'lose'}`}>
@@ -405,6 +494,26 @@ function Table({
       {shout && <div className="po-shout">{shout}</div>}
     </div>
   )
+}
+
+// てふだを ならべかえる（もとの ならびは ひいた じゅん：あたらしいのが さき）
+function sortHand(hand: number[], cards: PCard[], by: HandSort): number[] {
+  if (by === 'new') return hand
+  const orders = Object.keys(ORDER_COLOR)
+  const rank = (o: string) => {
+    const i = orders.indexOf(o)
+    return i < 0 ? orders.length : i
+  }
+  const pos = new Map(hand.map((c, i) => [c, i]))
+  return [...hand].sort((a, b) => {
+    const A = cards[a]
+    const B = cards[b]
+    if (!A || !B) return 0
+    const byOrder = rank(A.order) - rank(B.order) || A.order.localeCompare(B.order, 'ja')
+    const byHp = A.hp - B.hp
+    const d = by === 'order' ? byOrder || byHp : byHp || byOrder
+    return d || (pos.get(a) ?? 0) - (pos.get(b) ?? 0)
+  })
 }
 
 // -------------------------------------------------------------
