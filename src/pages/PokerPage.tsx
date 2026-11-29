@@ -5,7 +5,7 @@
 //  ・こうかんは 1かい か 2かい（さいしょに えらぶ）。かけ・ジョーカーは なし
 //  ・やくは いつでも「📜 やく」ボタンで たしかめられる
 // =============================================================
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CaughtBug } from '../types'
 import { loadStory } from '../lib/story'
 import { mainPhoto } from '../lib/storage'
@@ -178,6 +178,14 @@ function Table({
   onAgain?: () => void
 }) {
   const [sel, setSel] = useState<number[]>([])
+  // こうかんの アニメーション中（ボタンを おせない）
+  const [anim, setAnim] = useState(false)
+  const pileRef = useRef<HTMLDivElement>(null)
+  const discardRef = useRef<HTMLDivElement>(null)
+  const slotEls = useRef(new Map<number, HTMLDivElement>())
+  const prevHand = useRef<number[]>([])
+  const outgoing = useRef(new Set<number>()) // すてばへ とんでいる とちゅうの カード
+  const [discardN, setDiscardN] = useState(0) // すてばに おいた まいすう（じぶんの ぶん）
   const name = (pid?: string) => (pid === me ? 'あなた' : (st.players.find((p) => p.id === pid)?.name ?? '？'))
   const hand = st.hands[me] ?? []
   const done = !!st.done[me]
@@ -192,6 +200,92 @@ function Table({
   useEffect(() => {
     setSel([])
   }, [st.round, st.used[me], st.phase])
+  useEffect(() => {
+    setDiscardN(0)
+  }, [st.round])
+
+  // ある ばしょ（山・すてば）の まんなかへの ずれ
+  function offsetTo(target: HTMLElement | null, el: HTMLElement) {
+    if (!target) return { dx: 0, dy: 0 }
+    const a = target.getBoundingClientRect()
+    const b = el.getBoundingClientRect()
+    return { dx: a.left + a.width / 2 - (b.left + b.width / 2), dy: a.top + a.height / 2 - (b.top + b.height / 2) }
+  }
+
+  // あたらしく きた カード（こうかん・くばり）は 山から とんでくる
+  const handKey = hand.join(',')
+  useLayoutEffect(() => {
+    if (st.phase !== 'exchange') {
+      prevHand.current = hand
+      return
+    }
+    const fresh = hand.filter((c) => !prevHand.current.includes(c))
+    prevHand.current = hand
+    if (!fresh.length) return
+    const timers: number[] = []
+    fresh.forEach((c, i) => {
+      const el = slotEls.current.get(c)
+      if (!el) return
+      const { dx, dy } = offsetTo(pileRef.current, el)
+      el.style.transition = 'none'
+      el.style.transform = `translate(${dx}px, ${dy}px) scale(0.45) rotate(8deg)`
+      el.style.opacity = '0'
+      void el.offsetWidth // いちど かきなおして から うごかす
+      timers.push(
+        window.setTimeout(() => {
+          el.style.transition = 'transform 0.5s cubic-bezier(.2,.8,.3,1), opacity 0.2s'
+          el.style.transform = ''
+          el.style.opacity = '1'
+          sfx.tap()
+        }, 120 + i * 150),
+      )
+    })
+    timers.push(
+      window.setTimeout(() => {
+        fresh.forEach((c) => {
+          const el = slotEls.current.get(c)
+          if (el && !outgoing.current.has(c)) el.style.transition = ''
+        })
+        if (!outgoing.current.size) setAnim(false)
+      }, 120 + fresh.length * 150 + 520),
+    )
+    return () => timers.forEach((t) => window.clearTimeout(t))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handKey, st.phase])
+
+  // えらんだ カードを すてばへ とばしてから こうかん
+  function doSwap() {
+    if (!sel.length || anim) return
+    sfx.tap()
+    setAnim(true)
+    const pick = [...sel]
+    pick.forEach((c) => outgoing.current.add(c))
+    pick.forEach((c, i) => {
+      const el = slotEls.current.get(c)
+      if (!el) return
+      const { dx, dy } = offsetTo(discardRef.current, el)
+      el.style.transition = `transform 0.45s ease-in ${i * 0.08}s, opacity 0.2s ease-in ${0.35 + i * 0.08}s`
+      el.style.transform = `translate(${dx}px, ${dy}px) scale(0.4) rotate(-14deg)`
+      el.style.opacity = '0'
+    })
+    window.setTimeout(() => {
+      pick.forEach((c) => outgoing.current.delete(c))
+      setDiscardN((n) => n + pick.length)
+      onAct({ type: 'swap', cards: pick })
+    }, 450 + pick.length * 80)
+    // つうしんが こなかった（てふだが かわらなかった）ときは もとに もどす
+    window.setTimeout(() => {
+      if (!pick.every((c) => prevHand.current.includes(c))) return
+      setAnim(false)
+      pick.forEach((c) => {
+        const el = slotEls.current.get(c)
+        if (!el) return
+        el.style.transition = ''
+        el.style.transform = ''
+        el.style.opacity = ''
+      })
+    }, 4000)
+  }
 
   // おと／ポイント
   const seqRef = useRef(st.seq)
@@ -210,7 +304,7 @@ function Table({
   }, [st.seq])
 
   function toggle(c: number) {
-    if (done || st.phase !== 'exchange') return
+    if (done || anim || st.phase !== 'exchange' || left <= 0) return
     sfx.tap()
     setSel((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c]))
   }
@@ -261,9 +355,37 @@ function Table({
             <small>（たいりょく ごうけい {now.sum}）</small>
           </div>
 
+          <div className="pk-field">
+            <div className="pk-stack" ref={pileRef}>
+              <span className="pk-stack-cards">
+                <CardBack width={40} />
+                <CardBack width={40} />
+                <CardBack width={40} />
+              </span>
+              <small>やまふだ（{st.pile.length}）</small>
+            </div>
+            <div className={`pk-stack discard${discardN ? '' : ' empty'}`} ref={discardRef}>
+              <span className="pk-stack-cards">
+                {discardN ? (
+                  Array.from({ length: Math.min(3, discardN) }, (_, i) => <CardBack key={i} width={40} />)
+                ) : (
+                  <span className="pk-stack-blank" />
+                )}
+              </span>
+              <small>すてば（{discardN}）</small>
+            </div>
+          </div>
+
           <div className="pk-hand">
             {hand.map((c) => (
-              <div key={c} className={`pk-slot${sel.includes(c) ? ' sel' : ''}`}>
+              <div
+                key={c}
+                ref={(el) => {
+                  if (el) slotEls.current.set(c, el)
+                  else slotEls.current.delete(c)
+                }}
+                className={`pk-slot${sel.includes(c) ? ' sel' : ''}`}
+              >
                 {sel.includes(c) && <span className="pk-swap-badge">こうかん</span>}
                 <PressCard card={cards[c]} photo={photoOf(cards[c])} width={cardW} onTap={() => toggle(c)} />
                 <CardTag c={cards[c]} />
@@ -273,29 +395,30 @@ function Table({
 
           {!done ? (
             <div className="pk-actions">
-              <p className="pk-help">
-                こうかん したい カードを タップ（あと {left}かい こうかん できる）。ながおしで 大きく 見られるよ
-              </p>
-              <button
-                type="button"
-                className="btn btn-big btn-primary"
-                disabled={!sel.length}
-                onClick={() => {
-                  sfx.tap()
-                  onAct({ type: 'swap', cards: sel })
-                }}
-              >
-                🔄 {sel.length ? `${sel.length}まい こうかん する` : 'カードを えらんでね'}
-              </button>
+              {left > 0 ? (
+                <>
+                  <p className="pk-help">
+                    こうかん したい カードを タップ（あと {left}かい こうかん できる）。ながおしで 大きく 見られるよ
+                  </p>
+                  <button type="button" className="btn btn-big btn-primary" disabled={!sel.length || anim} onClick={doSwap}>
+                    🔄 {sel.length ? `${sel.length}まい こうかん する` : 'カードを えらんでね'}
+                  </button>
+                </>
+              ) : (
+                <p className="pk-help strong">
+                  こうかんは おしまい！ てふだを たしかめて「これで いく！」を おしてね
+                </p>
+              )}
               <button
                 type="button"
                 className="btn btn-big pk-stay"
+                disabled={anim}
                 onClick={() => {
                   sfx.tap()
                   onAct({ type: 'stay' })
                 }}
               >
-                ✋ これで しょうぶ！
+                ✋ これで いく！
               </button>
             </div>
           ) : (
@@ -611,7 +734,7 @@ export function PokerPage({ bugs, onGoCapture }: Props) {
           <li>
             いらない カードを タップして えらび、「こうかん」で 山の カードと とりかえる。こうかん できるのは 1かい か 2かい（さいしょに えらぶ）。
           </li>
-          <li>こうかんが おわったら「✋ これで しょうぶ！」。こうかん しないで しょうぶ しても いいよ。</li>
+          <li>てふだを たしかめて「✋ これで いく！」。こうかん しないで いっても いいよ。</li>
           <li>みんなが そろったら カードを 見せあって、いちばん つよい やくの ひとの かち！</li>
           <li>
             <b>目（もく）</b>は トランプの マーク、<b>たいりょく</b>は すうじ の かわり。やくは「📜 やく」ボタンで いつでも 見られるよ。

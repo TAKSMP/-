@@ -50,7 +50,7 @@ export interface PKState {
 
 export type PKAction =
   | { type: 'swap'; cards: number[] } // えらんだ カードを こうかん
-  | { type: 'stay' } // これで しょうぶ
+  | { type: 'stay' } // これで いく（しょうぶ）
   | { type: 'next' } // つぎの ラウンドへ（見せあいの あと）
 
 export const HAND_SIZE = 5
@@ -278,8 +278,8 @@ export function applyAction(input: PKState, cards: PKCard[], pid: string, act: P
         st.discard.push(c)
         return n
       })
+      // こうかんが おわっても、てふだを たしかめて「これで いく」を おすまで まつ
       st.used[pid] = (st.used[pid] ?? 0) + 1
-      if (st.used[pid] >= st.exchanges) st.done[pid] = true
     } else {
       st.done[pid] = true
     }
