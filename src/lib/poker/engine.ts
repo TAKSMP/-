@@ -67,20 +67,41 @@ export interface Role {
   name: string
   how: string
 }
+// つよさは「くばった 5まいで その やくに なる かくりつ」の ひくい じゅん（でにくい ほど つよい）
 export const ROLES: Role[] = [
   { rank: 1, key: 'nashi', emoji: '🍃', name: 'やくなし', how: 'なにも そろっていない' },
   { rank: 2, key: 'futago', emoji: '👫', name: 'ふたご', how: 'おなじ たいりょくが 2まい' },
   { rank: 3, key: 'futago2', emoji: '👯', name: 'ふたご×2', how: 'おなじ たいりょくの 2まいくみが 2つ' },
   { rank: 4, key: 'mitsugo', emoji: '💪', name: 'みつご', how: 'おなじ たいりょくが 3まい' },
   { rank: 5, key: 'ouchi', emoji: '🏠', name: 'おうち', how: 'おなじ 目 3まい ＋ べつの おなじ 目 2まい' },
-  { rank: 6, key: 'kaidan', emoji: '🪜', name: 'たいりょくかいだん', how: 'たいりょくが 5だんの かいだん（れい：60・65・70・75・80）' },
-  { rank: 7, key: 'yotsugo', emoji: '🍀', name: 'よつご', how: 'おなじ たいりょくが 4まい' },
-  { rank: 8, key: 'gokyoudai', emoji: '🌈', name: 'ごきょうだい', how: 'おなじ 目が 5まい' },
-  { rank: 9, key: 'royal', emoji: '👑', name: 'ちょうむしロイヤル', how: 'おなじ 目 5まいで、たいりょくが かいだん' },
+  { rank: 6, key: 'otomodachi', emoji: '🤝', name: 'おともだち', how: '5まいが ぜんぶ ちがう 目' },
+  { rank: 7, key: 'kaidan', emoji: '🪜', name: 'たいりょくかいだん', how: 'たいりょくが 5だんの かいだん（れい：60・65・70・75・80）' },
+  { rank: 8, key: 'mitsugoFutago', emoji: '🎎', name: 'みつご×ふたご', how: 'おなじ たいりょく 3まい ＋ べつの おなじ たいりょく 2まい' },
+  { rank: 9, key: 'yotsugo', emoji: '🍀', name: 'よつご', how: 'おなじ たいりょくが 4まい' },
+  { rank: 10, key: 'gokyoudai', emoji: '🌈', name: 'ごきょうだい', how: 'おなじ 目が 5まい' },
+  { rank: 11, key: 'hp400', emoji: '💯', name: 'たいりょく400', how: '5まいの たいりょくを たすと ちょうど 400' },
+  { rank: 12, key: 'royal', emoji: '👑', name: 'ちょうむしロイヤル', how: 'おなじ 目 5まいで、たいりょくが かいだん' },
+  { rank: 13, key: 'shijimiAwase', emoji: '🦋', name: 'シジミあわせ', how: 'シジミチョウを 5まい（おなじ しゅるいでも いい）' },
+  { rank: 14, key: 'koganeAwase', emoji: '🪲', name: 'コガネあわせ', how: 'コガネムシの なかま（コガネムシ科）を 5まい（おなじ しゅるいでも いい）' },
+  { rank: 15, key: 'hp300', emoji: '🎯', name: 'たいりょく300', how: '5まいの たいりょくを たすと ちょうど 300' },
+  { rank: 16, key: 'shijimiKyoudai', emoji: '💙', name: 'シジミきょうだい', how: 'ちがう しゅるいの シジミチョウを 5まい' },
+  { rank: 17, key: 'koganeKyoudai', emoji: '✨', name: 'コガネきょうだい', how: 'ちがう しゅるいの コガネムシの なかまを 5まい' },
 ]
 export const roleOf = (rank: number): Role => ROLES.find((r) => r.rank === rank) ?? ROLES[0]
+const RANK = Object.fromEntries(ROLES.map((r) => [r.key, r.rank])) as Record<string, number>
 
 const TIER_POINT: Record<Tier, number> = { N: 0, R: 1, SR: 2, UR: 3 }
+
+// シジミチョウ（シジミチョウ科）か：チョウ目で なまえに「シジミ」（シジミタテハは べつの なかま）
+export function isShijimi(c: { name: string; order: string }): boolean {
+  return c.order.includes('チョウ') && (c.name.includes('シジミ') || c.name.includes('ムラサキツバメ')) && !c.name.includes('シジミタテハ')
+}
+// コガネムシの なかま（コガネムシ科）か：カブトムシ・カナブン・ハナムグリ・ドウガネ・〇〇コガネ など（センチコガネは べつの なかま）
+export function isKogane(c: { name: string; order: string }): boolean {
+  if (!c.order.includes('コウチュウ')) return false
+  if (/カナブン|ハナムグリ|カブト|ブイブイ|ドウガネ/.test(c.name)) return true
+  return c.name.includes('コガネ') && !c.name.includes('センチコガネ')
+}
 
 // 5まいの やくを しらべる（4まい いかでも つかえる：とちゅうの「いまの やく」）
 export function evaluate(cards: PKCard[], hand: number[]): { rank: number; sum: number; rare: number } {
@@ -101,15 +122,28 @@ export function evaluate(cards: PKCard[], hand: number[]): { rank: number; sum: 
   const five = cs.length === HAND_SIZE
   const straight = five && vs.length === 5 && vs.every((v, i) => i === 0 || v - vs[i - 1] === 5)
   const flush = five && oc[0] === 5
-  let rank = 1
-  if (flush && straight) rank = 9
-  else if (flush) rank = 8
-  else if (hc[0] >= 4) rank = 7
-  else if (straight) rank = 6
-  else if (oc[0] === 3 && oc[1] === 2) rank = 5
-  else if (hc[0] === 3) rank = 4
-  else if (hc[0] === 2 && hc[1] === 2) rank = 3
-  else if (hc[0] === 2) rank = 2
+  const got: string[] = ['nashi']
+  if (hc[0] >= 2) got.push('futago')
+  if (hc[0] === 2 && hc[1] === 2) got.push('futago2')
+  if (hc[0] >= 3) got.push('mitsugo')
+  if (oc[0] === 3 && oc[1] === 2) got.push('ouchi')
+  if (five && oc.length === 5) got.push('otomodachi')
+  if (straight) got.push('kaidan')
+  if (hc[0] === 3 && hc[1] === 2) got.push('mitsugoFutago')
+  if (hc[0] >= 4) got.push('yotsugo')
+  if (flush) got.push('gokyoudai')
+  if (five && sum === 400) got.push('hp400')
+  if (flush && straight) got.push('royal')
+  if (five) {
+    const sj = cs.filter(isShijimi)
+    const kg = cs.filter(isKogane)
+    if (sj.length === 5) got.push('shijimiAwase')
+    if (kg.length === 5) got.push('koganeAwase')
+    if (sj.length === 5 && new Set(sj.map((c) => c.name)).size === 5) got.push('shijimiKyoudai')
+    if (kg.length === 5 && new Set(kg.map((c) => c.name)).size === 5) got.push('koganeKyoudai')
+  }
+  if (five && sum === 300) got.push('hp300')
+  const rank = Math.max(...got.map((k) => RANK[k] ?? 1))
   return { rank, sum, rare }
 }
 
@@ -320,8 +354,12 @@ export function cpuChoice(st: PKState, cards: PKCard[], pid: string): PKAction {
     byOrder.set(k.order, [...(byOrder.get(k.order) ?? []), c])
   }
   const sameOrder = [...byOrder.values()].sort((a, b) => b.length - a.length)[0] ?? []
+  const shijimi = hand.filter((c) => isShijimi(cards[c]))
+  const kogane = hand.filter((c) => isKogane(cards[c]))
   let keep: number[]
-  if (sameOrder.length === 4) keep = sameOrder // あと 1まいで ごきょうだい
+  if (shijimi.length >= 4) keep = shijimi // あと 1まいで シジミあわせ
+  else if (kogane.length >= 4) keep = kogane // あと 1まいで コガネあわせ
+  else if (sameOrder.length === 4) keep = sameOrder // あと 1まいで ごきょうだい
   else {
     keep = [...byHp.values()].filter((g) => g.length >= 2).flat()
     // なにも なければ たいりょくの たかい 2まいを のこす
