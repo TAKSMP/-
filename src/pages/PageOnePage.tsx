@@ -280,7 +280,9 @@ function Table({
   const drawnMine = st.drawn?.pid === me ? st.drawn.card : undefined
   const newCard = st.log.some((e) => e.t === 'draw' && e.pid === me) ? (st.hands[me] ?? [])[(st.hands[me] ?? []).length - 1] : undefined
   const listW = Math.floor(Math.min(420, window.innerWidth - 24) / 3) - 8
-  const handW = view === 'slide' ? Math.min(170, Math.floor(listW * 1.35)) : listW
+  // スライドは 4まい 見える おおきさ
+  const slideW = Math.floor((Math.min(420, window.innerWidth - 24) - 3 * 6) / 4)
+  const handW = view === 'slide' ? slideW : listW
 
   // スライドの ときは、ひいた カードが 見える ところまで よこに うごかす（がめんは うごかさない）
   useEffect(() => {
@@ -301,6 +303,55 @@ function Table({
 
   return (
     <div className="po-table">
+      {/* てふだの ならべかた・みかた（うえに だす） */}
+      <div className="po-handbar top">
+        <div className="po-seg" role="group" aria-label="ならべかた">
+          <span className="po-seg-label">ならべかた</span>
+          {(
+            [
+              ['new', '🆕 ひいたじゅん'],
+              ['order', '🐞 目'],
+              ['hp', '❤️ たいりょく'],
+            ] as [HandSort, string][]
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              className={sortBy === k ? 'on' : ''}
+              onClick={() => {
+                sfx.tap()
+                setSortBy(k)
+                saveStr(SORT_KEY, k)
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="po-seg" role="group" aria-label="みかた">
+          <span className="po-seg-label">みかた</span>
+          {(
+            [
+              ['list', '▦ いちらん'],
+              ['slide', '↔ スライド'],
+            ] as [HandView, string][]
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              className={view === k ? 'on' : ''}
+              onClick={() => {
+                sfx.tap()
+                setView(k)
+                saveStr(VIEW_KEY, k)
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="po-others">
         {st.players
           .filter((p) => p.id !== me)
@@ -376,54 +427,6 @@ function Table({
         </p>
       )}
       {iAmOut && !st.winner && <p className="po-turn">😢 まけ… みんなの ゲームを 見ていよう</p>}
-
-      <div className="po-handbar">
-        <div className="po-seg" role="group" aria-label="ならべかた">
-          <span className="po-seg-label">ならべかた</span>
-          {(
-            [
-              ['new', '🆕 ひいたじゅん'],
-              ['order', '🐞 目'],
-              ['hp', '❤️ たいりょく'],
-            ] as [HandSort, string][]
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              className={sortBy === k ? 'on' : ''}
-              onClick={() => {
-                sfx.tap()
-                setSortBy(k)
-                saveStr(SORT_KEY, k)
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="po-seg" role="group" aria-label="みかた">
-          <span className="po-seg-label">みかた</span>
-          {(
-            [
-              ['list', '▦ いちらん'],
-              ['slide', '↔ スライド'],
-            ] as [HandView, string][]
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              className={view === k ? 'on' : ''}
-              onClick={() => {
-                sfx.tap()
-                setView(k)
-                saveStr(VIEW_KEY, k)
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
 
       <div className={`po-hand${view === 'slide' ? ' slide' : ''}`} ref={handRef}>
         {hand.map((c) => (

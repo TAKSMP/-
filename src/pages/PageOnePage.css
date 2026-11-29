@@ -611,3 +611,10 @@
   flex: 0 0 auto;
   scroll-snap-align: center;
 }
+/* あそんでいる あいだは うえの タイトル（ちょうむしページワン）を けす */
+.page.play:has(.po-table) > .page-head {
+  display: none;
+}
+.po-handbar.top {
+  margin: 0 0 8px;
+}
