@@ -83,10 +83,24 @@ export const ROLES: Role[] = [
   { rank: 11, key: 'hp400', emoji: '💯', name: 'たいりょく400', how: '5まいの たいりょくを たすと ちょうど 400' },
   { rank: 12, key: 'royal', emoji: '👑', name: 'ちょうむしロイヤル', how: 'おなじ 目 5まいで、たいりょくが かいだん' },
   { rank: 13, key: 'shijimiAwase', emoji: '🦋', name: 'シジミあわせ', how: 'シジミチョウを 5まい（おなじ しゅるいでも いい）' },
-  { rank: 14, key: 'koganeAwase', emoji: '🪲', name: 'コガネあわせ', how: 'コガネムシの なかま（コガネムシ科）を 5まい（おなじ しゅるいでも いい）' },
+  {
+    rank: 14,
+    key: 'koganeAwase',
+    emoji: '🪲',
+    name: 'コガネあわせ',
+    how: 'コガネムシの なかま（コガネムシ科）を 5まい（おなじ しゅるいでも いい）',
+  },
   { rank: 15, key: 'hp300', emoji: '🎯', name: 'たいりょく300', how: '5まいの たいりょくを たすと ちょうど 300' },
   { rank: 16, key: 'shijimiKyoudai', emoji: '💙', name: 'シジミきょうだい', how: 'ちがう しゅるいの シジミチョウを 5まい' },
   { rank: 17, key: 'koganeKyoudai', emoji: '✨', name: 'コガネきょうだい', how: 'ちがう しゅるいの コガネムシの なかまを 5まい' },
+  // とくべつ：この 1まいが あれば それだけで あがり。いつでも いちばん つよい
+  {
+    rank: 18,
+    key: 'choumushiOne',
+    emoji: '🐝',
+    name: 'ちょうむしワン',
+    how: 'かふんだんごミツバチが てふだに いたら、その 1まい だけで あがり！',
+  },
 ]
 export const DEFAULT_ORDER: string[] = ROLES.map((r) => r.key)
 const ROLE_BY_KEY = new Map(ROLES.map((r) => [r.key, r]))
@@ -103,6 +117,9 @@ export const roleOf = (rank: number, order?: string[]): Role => {
 const TIER_POINT: Record<Tier, number> = { N: 0, R: 1, SR: 2, UR: 3 }
 
 // シジミチョウ（シジミチョウ科）か：チョウ目で なまえに「シジミ」（シジミタテハは べつの なかま）
+// ちょうむしワンの カード（かふんだんごミツバチ）
+export const isChoumushiOne = (c: { name: string }): boolean => c.name.replace(/\s/g, '').includes('かふんだんごミツバチ')
+
 export function isShijimi(c: { name: string; order: string }): boolean {
   return c.order.includes('チョウ') && (c.name.includes('シジミ') || c.name.includes('ムラサキツバメ')) && !c.name.includes('シジミタテハ')
 }
@@ -161,6 +178,7 @@ function rolesIn(cs: PKCard[]): { got: string[]; sum: number; rare: number } {
     if (kg.length === 5 && new Set(kg.map((c) => c.name)).size === 5) got.push('koganeKyoudai')
   }
   if (five && sum === 300) got.push('hp300')
+  if (cs.some(isChoumushiOne)) got.push('choumushiOne')
   return { got, sum, rare }
 }
 
@@ -227,10 +245,12 @@ export function roleStats(cards: PKCard[], tries = 40000): RoleStats {
     prob.hp300 = sumIs(cards, 300) / all
     prob.hp400 = sumIs(cards, 400) / all
   }
-  const rest = DEFAULT_ORDER.filter((k) => k !== 'nashi')
-  // でやすい じゅん（おなじ なら もとの じゅん）
+  const rest = DEFAULT_ORDER.filter((k) => k !== 'nashi' && k !== 'choumushiOne')
+  // でやすい じゅん（おなじ なら もとの じゅん）。ちょうむしワンは いつも いちばん うえ
   rest.sort((a, b) => prob[b] - prob[a] || DEFAULT_ORDER.indexOf(a) - DEFAULT_ORDER.indexOf(b))
-  const out = { order: ['nashi', ...rest], prob }
+  const one = cards.filter(isChoumushiOne).length
+  prob.choumushiOne = all > 0 ? 1 - choose(cards.length - one, HAND_SIZE) / all : 0
+  const out = { order: ['nashi', ...rest, 'choumushiOne'], prob }
   statsCache.set(id, out)
   return out
 }
@@ -448,9 +468,12 @@ export function cpuChoice(st: PKState, cards: PKCard[], pid: string): PKAction {
   const shijimi = hand.filter((c) => isShijimi(cards[c]))
   const kogane = hand.filter((c) => isKogane(cards[c]))
   let keep: number[]
-  if (shijimi.length >= 4) keep = shijimi // あと 1まいで シジミあわせ
-  else if (kogane.length >= 4) keep = kogane // あと 1まいで コガネあわせ
-  else if (sameOrder.length === 4) keep = sameOrder // あと 1まいで ごきょうだい
+  if (shijimi.length >= 4)
+    keep = shijimi // あと 1まいで シジミあわせ
+  else if (kogane.length >= 4)
+    keep = kogane // あと 1まいで コガネあわせ
+  else if (sameOrder.length === 4)
+    keep = sameOrder // あと 1まいで ごきょうだい
   else {
     keep = [...byHp.values()].filter((g) => g.length >= 2).flat()
     // なにも なければ たいりょくの たかい 2まいを のこす

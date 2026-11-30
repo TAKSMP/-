@@ -101,17 +101,21 @@ function RoleGuide({ stats, onClose }: { stats?: RoleStats; onClose: () => void 
           {stats && ' つよさの じゅんばんは、えらんだ カードで でにくい じゅん。'}
         </p>
         <ol className="pk-guide-list">
-          {[...rolesFor(stats?.order)].reverse().map((r, i) => (
-            <li key={r.key}>
-              <span className="pk-guide-no">{i + 1}</span>
-              <span className="pk-guide-emoji">{r.emoji}</span>
-              <span className="pk-guide-body">
-                <b>{r.name}</b>
-                <small>{r.how}</small>
-                {stats && r.key !== 'nashi' && <em className="pk-guide-prob">🎲 くばった とき {probText(stats.prob[r.key])}</em>}
-              </span>
-            </li>
-          ))}
+          {[...rolesFor(stats?.order)]
+            .reverse()
+            // ちょうむしワンは その カードが ある デッキだけ
+            .filter((r) => r.key !== 'choumushiOne' || (stats?.prob.choumushiOne ?? 0) > 0)
+            .map((r, i) => (
+              <li key={r.key}>
+                <span className="pk-guide-no">{i + 1}</span>
+                <span className="pk-guide-emoji">{r.emoji}</span>
+                <span className="pk-guide-body">
+                  <b>{r.name}</b>
+                  <small>{r.how}</small>
+                  {stats && r.key !== 'nashi' && <em className="pk-guide-prob">🎲 くばった とき {probText(stats.prob[r.key])}</em>}
+                </span>
+              </li>
+            ))}
         </ol>
         <p className="pk-guide-note">
           おなじ やく どうしは、5まいの たいりょくの ごうけいが おおきい ほうが かち。それも おなじなら レアカードが おおい ほうが かち。
