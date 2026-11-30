@@ -157,3 +157,14 @@
 .dp-chip:disabled {
   cursor: default;
 }
+
+/* カードゲームの タイトルは 1ぎょうに おさめる */
+.page.play > .page-head h1 {
+  white-space: nowrap;
+  font-size: clamp(15px, 5.4vw, 26px);
+}
+.design-forest .page.play > .page-head h1 {
+  max-width: calc(100% - 8px);
+  box-sizing: border-box;
+  padding-inline: 14px;
+}
