@@ -1,30 +1,20 @@
 // =============================================================
 //  ちょうむしカードゲーム（アプリばん）
 // -------------------------------------------------------------
-//  ・図鑑の 虫が カードに なる。ストーリーモードで レベル30／40／50 に
-//    そだてると R／SR／UR カードが ふえる
+//  ・いんさつした カード（しんバージョン／まえの カード／りょうほう）で あそぶ
 //  ・デッキ 4まいを つくって、コンピューター か ともだち（つうしん）と たたかう
 //  ・ルールは 紙の カードゲームと おなじ
 // =============================================================
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CaughtBug } from '../types'
-import { loadStory } from '../lib/story'
 import { mainPhoto } from '../lib/storage'
 import { compressImage } from '../lib/image'
 import { sfx } from '../lib/sound'
-import {
-  availableCards,
-  buildCard,
-  canAdd,
-  DECK_SIZE,
-  deckProblem,
-  TIER_INFO,
-  TIERS,
-  type Card,
-  type Tier,
-} from '../lib/cardGame/cards'
+import { canAdd, DECK_SIZE, deckProblem, TIERS, type Card, type Tier } from '../lib/cardGame/cards'
+import { footNoOf, printedDeck, type DeckChoice } from '../lib/cardGame/printed'
+import { DeckChip } from '../components/DeckPicker'
 import { actorNeedsChoice, createGame, currentActor, stepTurn, type CCommand, type CState } from '../lib/cardGame/engine'
-import { cpuCommands, cpuDeck, CPU_LEVELS, type CpuLevel } from '../lib/cardGame/cpu'
+import { cpuCommands, CPU_LEVELS, type CpuLevel } from '../lib/cardGame/cpu'
 import {
   createCardRoom,
   joinCardRoom,
@@ -43,7 +33,29 @@ import './CardGamePage.css'
 
 interface Props {
   bugs: CaughtBug[]
-  onGoCapture: () => void
+  deck: DeckChoice
+  onChangeDeck?: () => void
+}
+
+// コンピューターの デッキ（えらんだ カードの なかから）
+function cpuPrintedDeck(pool: Card[], level: CpuLevel, avoid: string[]): Card[] {
+  const tiers: Tier[] = level === 'easy' ? ['N', 'N', 'N', 'N'] : level === 'normal' ? ['N', 'R', 'N', 'N'] : ['SR', 'N', 'UR', 'N']
+  const out: Card[] = []
+  const used = new Set<string>()
+  const mix = [...pool].sort(() => Math.random() - 0.5)
+  for (const t of tiers) {
+    const pick =
+      mix.find((c) => c.tier === t && !used.has(c.bugId) && !avoid.includes(c.bugId)) ??
+      mix.find((c) => c.tier === t && !used.has(c.bugId)) ??
+      // その レアが ない デッキなら つぎに つよい カード
+      mix.find((c) => !used.has(c.bugId) && (t === 'N' ? c.tier === 'N' : c.tier !== 'N') && !canAdd(out, c)) ??
+      mix.find((c) => !used.has(c.bugId) && !canAdd(out, c))
+    if (pick) {
+      out.push(pick)
+      used.add(pick.bugId)
+    }
+  }
+  return out
 }
 
 const DECK_KEY = 'chomushi.cardgame.deck.v1'
@@ -112,15 +124,15 @@ function Mini({
   )
 }
 
-export function CardGamePage({ bugs, onGoCapture }: Props) {
-  const [save] = useState(() => loadStory())
-  const cards = useMemo(() => availableCards(bugs, save), [bugs, save])
+export function CardGamePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
+  const cards = useMemo<Card[]>(() => printedDeck(deckChoice, bugs), [deckChoice, bugs])
+  const deckKey = `${DECK_KEY}.${deckChoice}`
   const photoOf = useMemo(() => {
     const m = new Map<string, string>()
     for (const b of bugs) m.set(b.id, mainPhoto(b))
     return m
   }, [bugs])
-  const [deckKeys, setDeckKeys] = useState<string[]>(() => loadJson<string[]>(DECK_KEY, []))
+  const [deckKeys, setDeckKeys] = useState<string[]>(() => loadJson<string[]>(deckKey, []))
   const deck = useMemo(
     () => deckKeys.map((k) => cards.find((c) => c.key === k)).filter((c): c is Card => !!c).slice(0, DECK_SIZE),
     [deckKeys, cards],
@@ -133,7 +145,7 @@ export function CardGamePage({ bugs, onGoCapture }: Props) {
   function setDeck(next: Card[]) {
     const keys = next.map((c) => c.key)
     setDeckKeys(keys)
-    saveJson(DECK_KEY, keys)
+    saveJson(deckKey, keys)
   }
   function go(p: Phase) {
     sfx.tap()
@@ -156,7 +168,7 @@ export function CardGamePage({ bugs, onGoCapture }: Props) {
   const [gameNo, setGameNo] = useState(0)
 
   function startCpu(level: CpuLevel) {
-    const foe = cpuDeck(bugs, save, level, deck.map((c) => c.bugId))
+    const foe = cpuPrintedDeck(cards, level, deck.map((c) => c.bugId))
     const ph: Record<string, string> = {}
     deck.forEach((c, i) => (ph[`a${i}`] = photoOf.get(c.bugId) ?? ''))
     foe.forEach((c, i) => (ph[`b${i}`] = photoOf.get(c.bugId) ?? ''))
@@ -253,29 +265,14 @@ export function CardGamePage({ bugs, onGoCapture }: Props) {
   }
 
   // ===================== がめん =====================
-  if (bugs.length < DECK_SIZE) {
-    return (
-      <div className="cg-page">
-        <p className="cg-lead">カードゲームは 虫が {DECK_SIZE}ひき いると あそべるよ。いまは {bugs.length}ひき。</p>
-        <button className="btn btn-big btn-primary" onClick={onGoCapture}>
-          📷 虫を しらべに いく
-        </button>
-      </div>
-    )
-  }
-
   const cardModal = view && (
     <div className="modal-backdrop" onClick={() => setView(null)}>
       <div className="cg-modal" onClick={(e) => e.stopPropagation()}>
         <button className="modal-close" onClick={() => setView(null)} aria-label="とじる">
           ✕
         </button>
-        <PaperCard card={view.card} photo={photoOf.get(view.card.bugId)} width={Math.min(window.innerWidth - 48, 360)} />
-        {view.locked ? (
-          <p className="cg-modal-note">
-            🔒 ストーリーモードで <b>レベル{TIER_INFO[view.card.tier].level}</b> に そだてると つかえるよ
-          </p>
-        ) : phase === 'deck' ? (
+        <PaperCard card={view.card} photo={photoOf.get(view.card.bugId)} width={Math.min(window.innerWidth - 48, 360)} footNo={footNoOf(view.card)} />
+        {phase === 'deck' ? (
           deck.some((d) => d.key === view.card.key) ? (
             <button
               className="btn btn-big"
@@ -466,13 +463,11 @@ export function CardGamePage({ bugs, onGoCapture }: Props) {
   }
 
   if (phase === 'zukan') {
-    const all = bugs.flatMap((b) => TIERS.map((t) => ({ b, t })))
-    const have = new Set(cards.map((c) => c.key))
     return (
       <div className="cg-page">
         <h2 className="cg-h2">📚 カードずかん</h2>
         <p className="cg-lead">
-          あつめた カード <b>{cards.length}</b> / {all.length}まい。ストーリーモードで そだてると レアカードが ふえるよ。カードを タップすると 大きく 見られる。
+          いま えらんでいる カードは <b>{cards.length}</b>まい。カードを タップすると 大きく 見られる。
         </p>
         <div className="cg-tabs">
           {(['all', ...TIERS] as const).map((t) => (
@@ -482,30 +477,11 @@ export function CardGamePage({ bugs, onGoCapture }: Props) {
           ))}
         </div>
         <div className="cg-pgrid">
-          {all
-            .filter((x) => filter === 'all' || x.t === filter)
-            .map(({ b, t }) => {
-              const key = `${b.id}:${t}`
-              const got = have.has(key)
-              const card = got ? cards.find((c) => c.key === key)! : null
-              return got && card ? (
-                <Mini key={key} card={card} photo={photoOf.get(b.id)} width={gridW} onLong={() => setView({ card })} />
-              ) : (
-                (() => {
-                  const lc = buildCard(b, save, t)
-                  return (
-                    <Mini
-                      key={key}
-                      card={lc}
-                      photo={photoOf.get(b.id)}
-                      width={gridW}
-                      lock={`レベル${TIER_INFO[t].level}で ゲット`}
-                      onLong={() => setView({ card: lc, locked: true })}
-                    />
-                  )
-                })()
-              )
-            })}
+          {cards
+            .filter((c) => filter === 'all' || c.tier === filter)
+            .map((c) => (
+              <Mini key={c.key} card={c} photo={photoOf.get(c.bugId)} width={gridW} onLong={() => setView({ card: c })} />
+            ))}
         </div>
         <button className="btn btn-ghost cg-back" onClick={() => go('menu')}>
           ← もどる
@@ -550,7 +526,7 @@ export function CardGamePage({ bugs, onGoCapture }: Props) {
           <li>🔺🛡️💨 は 3こまで。🔻💔🐢 は へる チップ。</li>
         </ul>
         <h3>⭐ レアカード</h3>
-        <p>ストーリーモードで 虫を そだてると、レベル30で R、40で SR、50で UR カードが つかえる。さいきょうわざが はいって つよくなる！</p>
+        <p>R・SR・UR の カードには さいきょうわざが はいって いて つよい！ デッキに いれられるのは あわせて 2まいまで。</p>
         <button className="btn btn-ghost cg-back" onClick={() => go('menu')}>
           ← もどる
         </button>
@@ -658,6 +634,7 @@ export function CardGamePage({ bugs, onGoCapture }: Props) {
   // ---------- メニュー ----------
   return (
     <div className="cg-page">
+      <DeckChip deck={deckChoice} onChange={onChangeDeck} />
       <div className="cg-menu-deck" onClick={() => go('deck')}>
         <span className="cg-menu-deck-title">🃏 いまの デッキ</span>
         <div className="cg-menu-deck-cards">

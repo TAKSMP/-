@@ -238,7 +238,10 @@
 }
 .pk-menu-top {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 /* やくの いちらん */
@@ -304,6 +307,12 @@
   font-size: 12px;
   color: #6b5a44;
   font-weight: 700;
+}
+.pk-guide-prob {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  color: #b0632b;
 }
 .pk-guide-note {
   font-size: 12px;

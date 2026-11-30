@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { DeckPicker } from '../components/DeckPicker'
+import { saveDeckChoice, type DeckChoice } from '../lib/cardGame/printed'
 import type { CaughtBug } from '../types'
 import { QuizPage } from './QuizPage'
 import { BattleQuizPage } from './BattleQuizPage'
@@ -60,13 +62,34 @@ type Game =
 // 「ゲーム」ページ。クイズ・ストーリー・バトル・レースを えらべる。
 export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Props) {
   const [game, setGame] = useState<Game>(null)
+  // カードゲームで つかう カード（ゲームを えらぶ たびに えらびなおす）
+  const [deck, setDeck] = useState<DeckChoice | null>(null)
 
   function go(g: Game) {
     // ロック中の ゲームは ひらけない（「また あそぼうね」を だす）
     if (g && !guardLock(LOCK_KEY[g])) return
     sfx.tap()
+    if (g === 'cardGame' || g === 'pageOne' || g === 'poker' || g === 'speed') setDeck(null)
     setGame(g)
   }
+  // カードを えらぶ がめん（カードゲームを えらんだ あと）
+  function withDeck(title: ReactNode, sub: string, body: (d: DeckChoice) => ReactNode) {
+    if (!deck)
+      return frame(
+        'cardMenu',
+        'カードゲーム',
+        header(title, sub),
+        <DeckPicker
+          bugs={bugs}
+          onPick={(d) => {
+            saveDeckChoice(d)
+            setDeck(d)
+          }}
+        />,
+      )
+    return frame('cardMenu', 'カードゲーム', header(title, sub), body(deck))
+  }
+  const changeDeck = () => setDeck(null)
 
   useEffect(() => {
     onActiveChange?.((game && LOCK_KEY[game]) || null)
@@ -305,39 +328,27 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
 
   // ちょうむしカードバトル（紙の カードゲームと おなじ ルール）
   if (game === 'cardGame') {
-    return frame(
-      'cardMenu',
-      'カードゲーム',
-      header('⚔️ ちょうむしカードバトル', 'デッキ 4まいで たいせん！'),
-      <CardGamePage bugs={bugs} onGoCapture={onGoCapture} />,
-    )
+    return withDeck('⚔️ ちょうむしカードバトル', 'デッキ 4まいで たいせん！', (d) => (
+      <CardGamePage key={d} bugs={bugs} deck={d} onChangeDeck={changeDeck} />
+    ))
   }
 
   if (game === 'speed') {
-    return frame(
-      'cardMenu',
-      'カードゲーム',
-      header('⚡ ちょうむしスピード', 'はやい ものがち！ おなじ 目 か たいりょく なら だせる'),
-      <SpeedPage bugs={bugs} onGoCapture={onGoCapture} />,
-    )
+    return withDeck('⚡ ちょうむしスピード', 'はやい ものがち！ おなじ 目 か たいりょく なら だせる', (d) => (
+      <SpeedPage key={d} bugs={bugs} deck={d} onChangeDeck={changeDeck} />
+    ))
   }
 
   if (game === 'poker') {
-    return frame(
-      'cardMenu',
-      'カードゲーム',
-      header('🎴 ちょうむしポーカー', '5まいで やくを つくって しょうぶ！'),
-      <PokerPage bugs={bugs} onGoCapture={onGoCapture} />,
-    )
+    return withDeck('🎴 ちょうむしポーカー', '5まいで やくを つくって しょうぶ！', (d) => (
+      <PokerPage key={d} bugs={bugs} deck={d} onChangeDeck={changeDeck} />
+    ))
   }
 
   if (game === 'pageOne') {
-    return frame(
-      'cardMenu',
-      'カードゲーム',
-      header('🃏 ちょうむしページワン', 'おなじ 目 か おなじ たいりょく なら だせる！'),
-      <PageOnePage bugs={bugs} onGoCapture={onGoCapture} />,
-    )
+    return withDeck('🃏 ちょうむしページワン', 'おなじ 目 か おなじ たいりょく なら だせる！', (d) => (
+      <PageOnePage key={d} bugs={bugs} deck={d} onChangeDeck={changeDeck} />
+    ))
   }
 
   if (game === 'race') {

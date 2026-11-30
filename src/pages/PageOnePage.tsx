@@ -6,11 +6,11 @@
 // =============================================================
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CaughtBug } from '../types'
-import { loadStory } from '../lib/story'
 import { mainPhoto } from '../lib/storage'
 import { compressImage } from '../lib/image'
 import { sfx } from '../lib/sound'
-import { availableCards, buildCard, TIERS } from '../lib/cardGame/cards'
+import { printedDeck, type DeckChoice } from '../lib/cardGame/printed'
+import { DeckChip } from '../components/DeckPicker'
 import {
   applyAction,
     cpuAction,
@@ -51,7 +51,8 @@ import './PageOnePage.css'
 
 interface Props {
   bugs: CaughtBug[]
-  onGoCapture: () => void
+  deck: DeckChoice
+  onChangeDeck?: () => void
 }
 
 const NAME_KEY = 'chomushi.netbattle.name'
@@ -103,21 +104,6 @@ export function orderColor(order: string): string {
   return `hsl(${h} 55% 45%)`
 }
 
-// てもちの カードから ページワンの 山を つくる（たりなければ まだ もっていない レア度も つかう）
-function buildDeck(bugs: CaughtBug[], need: number): PCard[] {
-  const save = loadStory()
-  const out: PCard[] = availableCards(bugs, save)
-  if (out.length < need) {
-    const have = new Set(out.map((c) => c.key))
-    for (const b of bugs)
-      for (const t of TIERS) {
-        if (out.length >= need) break
-        if (!have.has(`${b.id}:${t}`)) out.push(buildCard(b, save, t))
-      }
-  }
-  return out
-}
-const deckNeed = (players: number, hand: number) => players * hand + 20
 
 // -------------------------------------------------------------
 //  カードの みため
@@ -520,7 +506,8 @@ function sortHand(hand: number[], cards: PCard[], by: HandSort): number[] {
 // -------------------------------------------------------------
 type Phase = 'menu' | 'rules' | 'cpu' | 'netName' | 'netMenu' | 'netJoin' | 'netRoom' | 'net'
 
-export function PageOnePage({ bugs, onGoCapture }: Props) {
+export function PageOnePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
+  const allCards = useMemo(() => printedDeck(deckChoice, bugs), [deckChoice, bugs])
   const [phase, setPhase] = useState<Phase>('menu')
   const [drawMode, setDrawMode] = useState<DrawMode>(() => (loadStr(MODE_KEY, 'one') === 'until' ? 'until' : 'one'))
   const [cpuCount, setCpuCount] = useState(2)
@@ -556,7 +543,7 @@ export function PageOnePage({ bugs, onGoCapture }: Props) {
       { id: ME, name: 'あなた' },
       ...['てんとう', 'かぶと', 'とんぼ'].slice(0, cpuCount).map((n, i) => ({ id: `cpu${i}`, name: `CPU ${n}`, cpu: 'normal' as const })),
     ]
-    const deck = buildDeck(bugs, deckNeed(players.length, handSize))
+    const deck = allCards
     setCards(deck)
     setSt(createPageOne(deck.length, players, drawMode, handSize))
     setGameNo((n) => n + 1)
@@ -643,7 +630,7 @@ export function PageOnePage({ bugs, onGoCapture }: Props) {
     setBusy(true)
     try {
       const hs = room.handSize ?? HAND_DEFAULT
-      const deck = buildDeck(bugs, deckNeed(members.length, hs))
+      const deck = allCards
       // しゃしんは 虫ごとに 1まい、ちいさく して いっしょに おくる
       const ids = [...new Set(deck.map((c) => c.bugId))]
       const photos = await Promise.all(ids.map((id) => compressImage(photoByBug.get(id) ?? '', 96, 5000).catch(() => '')))
@@ -667,17 +654,6 @@ export function PageOnePage({ bugs, onGoCapture }: Props) {
   }
 
   // ===================== がめん =====================
-  if (bugs.length < 4) {
-    return (
-      <div className="po-page">
-        <p className="po-lead">ページワンは 虫が 4ひき いると あそべるよ。いまは {bugs.length}ひき。</p>
-        <button className="btn btn-big btn-primary" onClick={onGoCapture}>
-          📷 虫を しらべに いく
-        </button>
-      </div>
-    )
-  }
-
   if (phase === 'cpu' && st) {
     return (
       <Table
@@ -878,6 +854,7 @@ export function PageOnePage({ bugs, onGoCapture }: Props) {
   // ---------- メニュー ----------
   return (
     <div className="po-page">
+      <DeckChip deck={deckChoice} onChange={onChangeDeck} />
       {modePicker}
       <div className="po-mode">
         <span className="po-mode-title">コンピューターの 人数</span>

@@ -7,11 +7,11 @@
 // =============================================================
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CaughtBug } from '../types'
-import { loadStory } from '../lib/story'
 import { mainPhoto } from '../lib/storage'
 import { addPoints } from '../lib/points'
 import { sfx } from '../lib/sound'
-import { availableCards, buildCard, TIERS } from '../lib/cardGame/cards'
+import { printedDeck, type DeckChoice } from '../lib/cardGame/printed'
+import { DeckChip } from '../components/DeckPicker'
 import {
   canMove,
   choose,
@@ -52,12 +52,12 @@ import './SpeedPage.css'
 
 interface Props {
   bugs: CaughtBug[]
-  onGoCapture: () => void
+  deck: DeckChoice
+  onChangeDeck?: () => void
 }
 
 const LEVEL_KEY = 'chomushi.speed.level.v1'
 const NAME_KEY = 'chomushi.netbattle.name'
-const MIN_BUGS = 4
 const WIN_POINTS = 5
 type Level = 'easy' | 'normal' | 'hard'
 const LEVELS: { id: Level; label: string; emoji: string; desc: string; ms: number }[] = [
@@ -79,20 +79,6 @@ function saveStr(key: string, v: string) {
   } catch {
     // ほぞん できなくても あそべる
   }
-}
-
-// てもちの カードから 山を つくる（まだ もっていない レア度も つかって ふやす）
-function buildDeck(bugs: CaughtBug[]): SpCard[] {
-  const save = loadStory()
-  const out: SpCard[] = availableCards(bugs, save)
-  const need = 52
-  const have = new Set(out.map((c) => c.key))
-  for (const b of bugs)
-    for (const t of TIERS) {
-      if (out.length >= need) break
-      if (!have.has(`${b.id}:${t}`)) out.push(buildCard(b, save, t))
-    }
-  return out
 }
 
 // カードの 目と たいりょく（ちいさい カードでも わかる ように）
@@ -312,7 +298,8 @@ function Table({
 // -------------------------------------------------------------
 type Phase = 'menu' | 'rules' | 'cpu' | 'netName' | 'netMenu' | 'netJoin' | 'netRoom' | 'net'
 
-export function SpeedPage({ bugs, onGoCapture }: Props) {
+export function SpeedPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
+  const allCards = useMemo(() => printedDeck(deckChoice, bugs), [deckChoice, bugs])
   const [phase, setPhase] = useState<Phase>('menu')
   const [level, setLevel] = useState<Level>(() => {
     const v = loadStr(LEVEL_KEY, 'normal')
@@ -358,7 +345,7 @@ export function SpeedPage({ bugs, onGoCapture }: Props) {
 
   function startCpu() {
     sfx.battleStart()
-    const deck = buildDeck(bugs)
+    const deck = allCards
     setCards(deck)
     setSt(createSpeed(deck.length))
     setGameNo((n) => n + 1)
@@ -538,7 +525,7 @@ export function SpeedPage({ bugs, onGoCapture }: Props) {
     if (memberList(room).length < 2) return setNotice('ともだちを まってね。')
     setBusy(true)
     try {
-      const deck = buildDeck(bugs)
+      const deck = allCards
       const ids = [...new Set(deck.map((c) => c.bugId))]
       const photos = await Promise.all(ids.map((id) => compressImage(photoByBug.get(id) ?? '', 96, 5000).catch(() => '')))
       const withP = deck.map((c) => ({ ...c, p: ids.indexOf(c.bugId) }))
@@ -565,18 +552,6 @@ export function SpeedPage({ bugs, onGoCapture }: Props) {
   }
 
   // ===================== がめん =====================
-  if (bugs.length < MIN_BUGS) {
-    return (
-      <div className="po-page">
-        <p className="po-lead">
-          スピードは 虫が {MIN_BUGS}ひき いると あそべるよ。いまは {bugs.length}ひき。
-        </p>
-        <button className="btn btn-big btn-primary" onClick={onGoCapture}>
-          📷 虫を しらべに いく
-        </button>
-      </div>
-    )
-  }
 
   if (phase === 'cpu' && st) {
     return (
@@ -731,6 +706,7 @@ export function SpeedPage({ bugs, onGoCapture }: Props) {
 
   return (
     <div className="po-page">
+      <DeckChip deck={deckChoice} onChange={onChangeDeck} />
       <div className="po-mode">
         <span className="po-mode-title">コンピューターの はやさ</span>
         <div className="po-mode-btns three">

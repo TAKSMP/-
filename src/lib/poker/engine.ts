@@ -44,6 +44,7 @@ export interface PKState {
   show?: PKShow[] // 見せあい（つよい じゅん）
   roundWinners?: string[]
   champions?: string[]
+  order?: string[] // この デッキでの やくの つよさ（よわい → つよい）
   seq: number
   seed: number
 }
@@ -87,8 +88,17 @@ export const ROLES: Role[] = [
   { rank: 16, key: 'shijimiKyoudai', emoji: '💙', name: 'シジミきょうだい', how: 'ちがう しゅるいの シジミチョウを 5まい' },
   { rank: 17, key: 'koganeKyoudai', emoji: '✨', name: 'コガネきょうだい', how: 'ちがう しゅるいの コガネムシの なかまを 5まい' },
 ]
-export const roleOf = (rank: number): Role => ROLES.find((r) => r.rank === rank) ?? ROLES[0]
-const RANK = Object.fromEntries(ROLES.map((r) => [r.key, r.rank])) as Record<string, number>
+export const DEFAULT_ORDER: string[] = ROLES.map((r) => r.key)
+const ROLE_BY_KEY = new Map(ROLES.map((r) => [r.key, r]))
+// デッキに あわせた やくの じゅん（order：よわい → つよい）で つよさを つけなおす
+export function rolesFor(order: string[] = DEFAULT_ORDER): Role[] {
+  const keys = order.length === ROLES.length ? order : DEFAULT_ORDER
+  return keys.map((k, i) => ({ ...(ROLE_BY_KEY.get(k) ?? ROLES[0]), rank: i + 1 }))
+}
+export const roleOf = (rank: number, order?: string[]): Role => {
+  const rs = rolesFor(order)
+  return rs[rank - 1] ?? rs[0]
+}
 
 const TIER_POINT: Record<Tier, number> = { N: 0, R: 1, SR: 2, UR: 3 }
 
@@ -104,8 +114,16 @@ export function isKogane(c: { name: string; order: string }): boolean {
 }
 
 // 5まいの やくを しらべる（4まい いかでも つかえる：とちゅうの「いまの やく」）
-export function evaluate(cards: PKCard[], hand: number[]): { rank: number; sum: number; rare: number } {
+export function evaluate(cards: PKCard[], hand: number[], order?: string[]): { rank: number; sum: number; rare: number } {
   const cs = hand.map((i) => cards[i]).filter(Boolean)
+  const { got, sum, rare } = rolesIn(cs)
+  const keys = order && order.length === ROLES.length ? order : DEFAULT_ORDER
+  const rank = Math.max(...got.map((k) => keys.indexOf(k) + 1), 1)
+  return { rank, sum, rare }
+}
+
+// その 5まいで なりたつ やく ぜんぶ
+function rolesIn(cs: PKCard[]): { got: string[]; sum: number; rare: number } {
   const hp = new Map<number, number>()
   const od = new Map<string, number>()
   let sum = 0
@@ -143,8 +161,78 @@ export function evaluate(cards: PKCard[], hand: number[]): { rank: number; sum: 
     if (kg.length === 5 && new Set(kg.map((c) => c.name)).size === 5) got.push('koganeKyoudai')
   }
   if (five && sum === 300) got.push('hp300')
-  const rank = Math.max(...got.map((k) => RANK[k] ?? 1))
-  return { rank, sum, rare }
+  return { got, sum, rare }
+}
+
+// -------------------------------------------------------------
+//  デッキごとの やくの でやすさ（くばった 5まいで その やくが なりたつ かくりつ）
+//  ・おなじ デッキなら いつも おなじ けっか（seed きまり）
+//  ・でにくい やくほど つよい。やくなしは いつも いちばん よわい
+// -------------------------------------------------------------
+export interface RoleStats {
+  order: string[] // よわい → つよい
+  prob: Record<string, number> // 0〜1
+}
+function choose(n: number, k: number): number {
+  if (k < 0 || k > n) return 0
+  let x = 1
+  for (let i = 0; i < k; i++) x = (x * (n - i)) / (i + 1)
+  return x
+}
+// ちがう なまえ 5まいの くみあわせの かず
+function distinct5(cs: { name: string }[]): number {
+  const cnt = new Map<string, number>()
+  for (const c of cs) cnt.set(c.name, (cnt.get(c.name) ?? 0) + 1)
+  const dp = [1, 0, 0, 0, 0, 0]
+  for (const n of cnt.values()) for (let k = HAND_SIZE; k >= 1; k--) dp[k] += dp[k - 1] * n
+  return dp[HAND_SIZE]
+}
+// たいりょくの ごうけいが ちょうど s に なる 5まいの くみあわせの かず
+function sumIs(cs: { hp: number }[], s: number): number {
+  const dp: Map<number, number>[] = Array.from({ length: HAND_SIZE + 1 }, () => new Map())
+  dp[0].set(0, 1)
+  for (const c of cs)
+    for (let k = HAND_SIZE; k >= 1; k--)
+      for (const [v, n] of dp[k - 1]) if (v + c.hp <= s) dp[k].set(v + c.hp, (dp[k].get(v + c.hp) ?? 0) + n)
+  return dp[HAND_SIZE].get(s) ?? 0
+}
+const statsCache = new Map<string, RoleStats>()
+export function roleStats(cards: PKCard[], tries = 40000): RoleStats {
+  const id = cards.map((c) => c.key).join(',')
+  const hit = statsCache.get(id)
+  if (hit) return hit
+  const count: Record<string, number> = Object.fromEntries(ROLES.map((r) => [r.key, 0]))
+  if (cards.length >= HAND_SIZE) {
+    const r = rng(12345)
+    const idx = cards.map((_, i) => i)
+    for (let t = 0; t < tries; t++) {
+      // 5まいだけ まぜて とりだす
+      for (let i = 0; i < HAND_SIZE; i++) {
+        const j = i + Math.floor(r.next() * (idx.length - i))
+        ;[idx[i], idx[j]] = [idx[j], idx[i]]
+      }
+      for (const k of rolesIn(idx.slice(0, HAND_SIZE).map((i) => cards[i])).got) count[k] += 1
+    }
+  }
+  const prob = Object.fromEntries(ROLES.map((x) => [x.key, count[x.key] / tries]))
+  // とても でにくい やくは ちゃんと けいさん する
+  const all = choose(cards.length, HAND_SIZE)
+  if (all > 0) {
+    const sj = cards.filter(isShijimi)
+    const kg = cards.filter(isKogane)
+    prob.shijimiAwase = choose(sj.length, HAND_SIZE) / all
+    prob.koganeAwase = choose(kg.length, HAND_SIZE) / all
+    prob.shijimiKyoudai = distinct5(sj) / all
+    prob.koganeKyoudai = distinct5(kg) / all
+    prob.hp300 = sumIs(cards, 300) / all
+    prob.hp400 = sumIs(cards, 400) / all
+  }
+  const rest = DEFAULT_ORDER.filter((k) => k !== 'nashi')
+  // でやすい じゅん（おなじ なら もとの じゅん）
+  rest.sort((a, b) => prob[b] - prob[a] || DEFAULT_ORDER.indexOf(a) - DEFAULT_ORDER.indexOf(b))
+  const out = { order: ['nashi', ...rest], prob }
+  statsCache.set(id, out)
+  return out
 }
 
 // つよい ほうが プラス
@@ -206,6 +294,7 @@ export function createPoker(
   players: PKPlayer[],
   exchanges: number,
   seed = Date.now() & 0x7fffffff,
+  order?: string[],
 ): PKState {
   const r = rng(seed)
   const st: PKState = {
@@ -220,6 +309,7 @@ export function createPoker(
     rounds: ROUNDS,
     wins: Object.fromEntries(players.map((p) => [p.id, 0])),
     phase: 'exchange',
+    order,
     seq: 1,
     seed: 0,
   }
@@ -257,6 +347,7 @@ export function hydratePK(raw: PKState): PKState {
     show: s.show?.map((x) => ({ ...x, hand: x.hand ?? [] })),
     roundWinners: s.roundWinners,
     champions: s.champions,
+    order: s.order,
     seq: s.seq ?? 0,
     seed: s.seed ?? 1,
   }
@@ -275,7 +366,7 @@ function drawOne(st: PKState, r: { next(): number }): number | undefined {
 function maybeShow(st: PKState, cards: PKCard[]) {
   if (st.phase !== 'exchange' || !st.players.every((p) => st.done[p.id])) return
   const show = st.players
-    .map((p) => ({ pid: p.id, hand: st.hands[p.id] ?? [], ...evaluate(cards, st.hands[p.id] ?? []) }))
+    .map((p) => ({ pid: p.id, hand: st.hands[p.id] ?? [], ...evaluate(cards, st.hands[p.id] ?? [], st.order) }))
     .sort((a, b) => -compareShow(a, b))
   st.show = show
   const best = show[0]
@@ -344,7 +435,7 @@ export function removePlayer(input: PKState, cards: PKCard[], pid: string): PKSt
 // -------------------------------------------------------------
 export function cpuChoice(st: PKState, cards: PKCard[], pid: string): PKAction {
   const hand = st.hands[pid] ?? []
-  const now = evaluate(cards, hand)
+  const now = evaluate(cards, hand, st.order)
   if (now.rank >= 3 || (st.used[pid] ?? 0) >= st.exchanges) return { type: 'stay' }
   const byHp = new Map<number, number[]>()
   const byOrder = new Map<string, number[]>()

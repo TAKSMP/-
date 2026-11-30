@@ -7,12 +7,12 @@
 // =============================================================
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CaughtBug } from '../types'
-import { loadStory } from '../lib/story'
 import { mainPhoto } from '../lib/storage'
 import { compressImage } from '../lib/image'
 import { addPoints } from '../lib/points'
 import { sfx } from '../lib/sound'
-import { availableCards, buildCard, TIERS } from '../lib/cardGame/cards'
+import { printedDeck, type DeckChoice } from '../lib/cardGame/printed'
+import { DeckChip } from '../components/DeckPicker'
 import {
   applyAction,
   cpuChoice,
@@ -21,8 +21,10 @@ import {
   HAND_SIZE,
   MAX_PLAYERS,
   roleOf,
-  ROLES,
+  roleStats,
+  rolesFor,
   ROUNDS,
+  type RoleStats,
   type PKAction,
   type PKCard,
   type PKPlayer,
@@ -51,13 +53,13 @@ import './PokerPage.css'
 
 interface Props {
   bugs: CaughtBug[]
-  onGoCapture: () => void
+  deck: DeckChoice
+  onChangeDeck?: () => void
 }
 
 const NAME_KEY = 'chomushi.netbattle.name'
 const EXCH_KEY = 'chomushi.poker.exchanges.v1'
 const ME = 'me'
-const MIN_BUGS = 6
 const WIN_POINTS = 10 // ゆうしょうで もらえる 虫ポイント
 
 function loadStr(key: string, fb: string): string {
@@ -75,26 +77,19 @@ function saveStr(key: string, v: string) {
   }
 }
 
-// てもちの カードから 山を つくる（たりなければ まだ もっていない レア度も つかう）
-function buildDeck(bugs: CaughtBug[], need: number): PKCard[] {
-  const save = loadStory()
-  const out: PKCard[] = availableCards(bugs, save)
-  if (out.length < need) {
-    const have = new Set(out.map((c) => c.key))
-    for (const b of bugs)
-      for (const t of TIERS) {
-        if (out.length >= need) break
-        if (!have.has(`${b.id}:${t}`)) out.push(buildCard(b, save, t))
-      }
-  }
-  return out
-}
-const deckNeed = (players: number) => players * HAND_SIZE + 15
 
 // -------------------------------------------------------------
 //  やくの いちらん（いつでも ひらける）
 // -------------------------------------------------------------
-function RoleGuide({ onClose }: { onClose: () => void }) {
+// でる かくりつ（こども むけ）
+function probText(p: number | undefined): string {
+  if (p === undefined) return ''
+  if (p <= 0) return 'この カードでは でない'
+  if (p < 0.001) return 'とても でにくい'
+  if (p < 0.01) return `1000かいに ${Math.round(p * 1000)}かいくらい`
+  return `100かいに ${Math.round(p * 100)}かいくらい`
+}
+function RoleGuide({ stats, onClose }: { stats?: RoleStats; onClose: () => void }) {
   return (
     <div className="modal-backdrop pk-guide-back" onClick={onClose}>
       <div className="modal pk-guide" onClick={(e) => e.stopPropagation()}>
@@ -102,15 +97,19 @@ function RoleGuide({ onClose }: { onClose: () => void }) {
           ✕
         </button>
         <h2 className="pk-guide-title">📜 やくの いちらん</h2>
-        <p className="pk-guide-lead">うえほど つよい！ 目＝トランプの マーク、たいりょく＝すうじ だよ。</p>
+        <p className="pk-guide-lead">
+          うえほど つよい！ 目＝トランプの マーク、たいりょく＝すうじ だよ。
+          {stats && ' つよさの じゅんばんは、えらんだ カードで でにくい じゅん。'}
+        </p>
         <ol className="pk-guide-list">
-          {[...ROLES].reverse().map((r, i) => (
+          {[...rolesFor(stats?.order)].reverse().map((r, i) => (
             <li key={r.key}>
               <span className="pk-guide-no">{i + 1}</span>
               <span className="pk-guide-emoji">{r.emoji}</span>
               <span className="pk-guide-body">
                 <b>{r.name}</b>
                 <small>{r.how}</small>
+                {stats && r.key !== 'nashi' && <em className="pk-guide-prob">🎲 くばった とき {probText(stats.prob[r.key])}</em>}
               </span>
             </li>
           ))}
@@ -126,7 +125,7 @@ function RoleGuide({ onClose }: { onClose: () => void }) {
   )
 }
 
-function RoleButton() {
+function RoleButton({ stats }: { stats?: RoleStats }) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -140,7 +139,7 @@ function RoleButton() {
       >
         📜 やく
       </button>
-      {open && <RoleGuide onClose={() => setOpen(false)} />}
+      {open && <RoleGuide stats={stats} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -190,8 +189,9 @@ function Table({
   const hand = st.hands[me] ?? []
   const done = !!st.done[me]
   const left = st.exchanges - (st.used[me] ?? 0)
-  const now = evaluate(cards, hand)
-  const nowRole = roleOf(now.rank)
+  const now = evaluate(cards, hand, st.order)
+  const nowRole = roleOf(now.rank, st.order)
+  const stats = useMemo(() => roleStats(cards), [cards])
   const W = Math.min(420, window.innerWidth - 24)
   const cardW = Math.floor((W - 4 * 6) / 5)
   const paid = useRef(false)
@@ -314,7 +314,7 @@ function Table({
   return (
     <div className="pk-table">
       <div className="pk-topbar">
-        <RoleButton />
+        <RoleButton stats={stats} />
         <span className="pk-round">
           ラウンド {Math.min(st.round, st.rounds)}/{st.rounds}
         </span>
@@ -435,7 +435,7 @@ function Table({
               : `🏆 ${name(st.roundWinners?.[0])}の かち！`}
           </p>
           {st.show.map((x, i) => {
-            const role = roleOf(x.rank)
+            const role = roleOf(x.rank, st.order)
             const win = (st.roundWinners ?? []).includes(x.pid)
             return (
               <div key={x.pid} className={`pk-show-row${win ? ' win' : ''}${x.pid === me ? ' me' : ''}`}>
@@ -519,7 +519,9 @@ function Table({
 // -------------------------------------------------------------
 type Phase = 'menu' | 'rules' | 'cpu' | 'netName' | 'netMenu' | 'netJoin' | 'netRoom' | 'net'
 
-export function PokerPage({ bugs, onGoCapture }: Props) {
+export function PokerPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
+  const allCards = useMemo(() => printedDeck(deckChoice, bugs), [deckChoice, bugs])
+  const deckStats = useMemo(() => roleStats(allCards), [allCards])
   const [phase, setPhase] = useState<Phase>('menu')
   const [exchanges, setExchanges] = useState(() => (loadStr(EXCH_KEY, '1') === '2' ? 2 : 1))
   const [cpuCount, setCpuCount] = useState(2)
@@ -546,9 +548,9 @@ export function PokerPage({ bugs, onGoCapture }: Props) {
       { id: ME, name: 'あなた' },
       ...['てんとう', 'かぶと', 'とんぼ'].slice(0, cpuCount).map((n, i) => ({ id: `cpu${i}`, name: `CPU ${n}`, cpu: true })),
     ]
-    const deck = buildDeck(bugs, deckNeed(players.length))
+    const deck = allCards
     setCards(deck)
-    setSt(createPoker(deck.length, players, exchanges))
+    setSt(createPoker(deck.length, players, exchanges, undefined, deckStats.order))
     setGameNo((n) => n + 1)
     sfx.battleStart()
     setPhase('cpu')
@@ -628,11 +630,11 @@ export function PokerPage({ bugs, onGoCapture }: Props) {
     if (members.length < 2) return setNotice('あと 1人 いじょう まってね。')
     setBusy(true)
     try {
-      const deck = buildDeck(bugs, deckNeed(members.length))
+      const deck = allCards
       const ids = [...new Set(deck.map((c) => c.bugId))]
       const photos = await Promise.all(ids.map((id) => compressImage(photoByBug.get(id) ?? '', 96, 5000).catch(() => '')))
       const withP = deck.map((c) => ({ ...c, p: ids.indexOf(c.bugId) }))
-      const state = createPoker(withP.length, members, room.exchanges)
+      const state = createPoker(withP.length, members, room.exchanges, undefined, deckStats.order)
       await startPKRoom(code, withP, photos, state)
       sfx.battleStart()
     } catch (e) {
@@ -651,19 +653,6 @@ export function PokerPage({ bugs, onGoCapture }: Props) {
   }
 
   // ===================== がめん =====================
-  if (bugs.length < MIN_BUGS) {
-    return (
-      <div className="po-page">
-        <p className="po-lead">
-          ポーカーは 虫が {MIN_BUGS}ひき いると あそべるよ。いまは {bugs.length}ひき。
-        </p>
-        <button className="btn btn-big btn-primary" onClick={onGoCapture}>
-          📷 虫を しらべに いく
-        </button>
-      </div>
-    )
-  }
-
   if (phase === 'cpu' && st) {
     return (
       <Table
@@ -742,7 +731,7 @@ export function PokerPage({ bugs, onGoCapture }: Props) {
           <li>おなじ やく どうしは、たいりょくの ごうけいが おおきい ほうが かち。</li>
           <li>{ROUNDS}ラウンド しょうぶ して、いちばん かった ひとが ゆうしょう！ 虫ポイントが もらえるよ。</li>
         </ol>
-        <RoleButton />
+        <RoleButton stats={deckStats} />
         <button className="btn btn-ghost po-back" onClick={() => go('menu')}>
           ← もどる
         </button>
@@ -851,7 +840,8 @@ export function PokerPage({ bugs, onGoCapture }: Props) {
   return (
     <div className="po-page">
       <div className="pk-menu-top">
-        <RoleButton />
+        <DeckChip deck={deckChoice} onChange={onChangeDeck} />
+        <RoleButton stats={deckStats} />
       </div>
       {exchPicker}
       <div className="po-mode">
