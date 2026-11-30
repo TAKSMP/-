@@ -56,6 +56,8 @@ interface Props {
   onChangeDeck?: () => void
 }
 
+const SIZE_KEY = 'chomushi.speed.size.v1'
+const SIZES = [30, 40, 50, 60]
 const LEVEL_KEY = 'chomushi.speed.level.v1'
 const NAME_KEY = 'chomushi.netbattle.name'
 const WIN_POINTS = 5
@@ -343,7 +345,13 @@ function Table({
 type Phase = 'menu' | 'rules' | 'cpu' | 'netName' | 'netMenu' | 'netJoin' | 'netRoom' | 'net'
 
 export function SpeedPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
-  const allCards = useMemo(() => deckCards(deckChoice, bugs, 52), [deckChoice, bugs])
+  const allCards = useMemo(() => deckCards(deckChoice, bugs, 60), [deckChoice, bugs])
+  // たいせんで つかう まいすう（えらんだ カードから ランダムに とりだす）
+  const [size, setSize] = useState<number>(() => {
+    const v = Number(loadStr(SIZE_KEY, '40'))
+    return SIZES.includes(v) ? v : 40
+  })
+  const pickDeck = () => [...allCards].sort(() => Math.random() - 0.5).slice(0, size)
   const [phase, setPhase] = useState<Phase>('menu')
   const [level, setLevel] = useState<Level>(() => {
     const v = loadStr(LEVEL_KEY, 'normal')
@@ -389,7 +397,7 @@ export function SpeedPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
 
   function startCpu() {
     sfx.battleStart()
-    const deck = allCards
+    const deck = pickDeck()
     setCards(deck)
     setSt(createSpeed(deck.length))
     setGameNo((n) => n + 1)
@@ -566,7 +574,7 @@ export function SpeedPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     if (memberList(room).length < 2) return setNotice('ともだちを まってね。')
     setBusy(true)
     try {
-      const deck = allCards
+      const deck = pickDeck()
       const ids = [...new Set(deck.map((c) => c.bugId))]
       const photos = await Promise.all(
         ids.map((id) =>
@@ -763,6 +771,25 @@ export function SpeedPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   return (
     <div className="po-page">
       <DeckChip deck={deckChoice} onChange={onChangeDeck} />
+      <div className="po-mode">
+        <span className="po-mode-title">たいせんする まいすう</span>
+        <div className="po-mode-btns four">
+          {SIZES.map((n) => (
+            <button
+              key={n}
+              type="button"
+              className={size === n ? 'on' : ''}
+              onClick={() => {
+                setSize(n)
+                saveStr(SIZE_KEY, String(n))
+                sfx.tap()
+              }}
+            >
+              {n}まい
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="po-mode">
         <span className="po-mode-title">コンピューターの はやさ</span>
         <div className="po-mode-btns three">
