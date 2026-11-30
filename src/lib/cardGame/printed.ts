@@ -12,10 +12,12 @@
 import type { CaughtBug, SpecialMoveV2 } from '../../types'
 import RAW from '../../data/printedCards.json'
 import { MOVE_LIBRARY, SUPREME_MOVES, ULTIMATE_MOVES } from '../moveLibrary'
-import { convertMove, type Card, type CardMove, type MoveKind, type Tier } from './cards'
+import { availableCards, buildCard, convertMove, TIERS, type Card, type CardMove, type MoveKind, type Tier } from './cards'
+import { loadStory } from '../story'
 
-export type DeckChoice = 'shin' | 'mae' | 'both'
-export const DECK_CHOICES: DeckChoice[] = ['shin', 'mae', 'both']
+// zukan＝ずかんの 虫で つくる カード（ストーリーモードで そだてると R／SR／UR も つかえる）
+export type DeckChoice = 'shin' | 'mae' | 'both' | 'zukan'
+export const DECK_CHOICES: DeckChoice[] = ['shin', 'mae', 'both', 'zukan']
 
 interface RawMove {
   n: string // なまえ
@@ -37,20 +39,44 @@ interface RawCard {
   speed: number
   attack: number
   moves: RawMove[]
+  photo: string // public/ からの ばしょ（紙の カードの しゃしん）
+  stars: number
+  hab: string
 }
 const PRINTED = RAW as RawCard[]
 
 export const DECK_INFO: Record<DeckChoice, { emoji: string; name: string; sub: string; count: number }> = {
-  shin: { emoji: '✨', name: 'しんバージョン', sub: 'うらめん あり', count: PRINTED.filter((c) => c.set === 'shin').length },
-  mae: { emoji: '📦', name: 'まえの カード', sub: 'うらめんが まっしろ', count: PRINTED.filter((c) => c.set === 'mae').length },
-  both: { emoji: '🎁', name: 'りょうほう', sub: 'ぜんぶ まぜる', count: PRINTED.length },
+  shin: {
+    emoji: '✨',
+    name: 'しんバージョン',
+    sub: 'うらめん あり',
+    count: PRINTED.filter((c) => c.set === 'shin').length,
+  },
+  mae: {
+    emoji: '📦',
+    name: 'まえの カード',
+    sub: 'うらめんが まっしろ',
+    count: PRINTED.filter((c) => c.set === 'mae').length,
+  },
+  both: {
+    emoji: '🎁',
+    name: 'りょうほう',
+    sub: 'ぜんぶ まぜる',
+    count: PRINTED.length,
+  },
+  zukan: {
+    emoji: '📖',
+    name: 'ずかんの カード',
+    sub: 'じぶんで しらべた 虫の カード',
+    count: 0,
+  },
 }
 
 const DECK_KEY = 'chomushi.cardDeck.v1'
 export function loadDeckChoice(): DeckChoice {
   try {
     const v = localStorage.getItem(DECK_KEY)
-    return v === 'shin' || v === 'mae' || v === 'both' ? v : 'shin'
+    return v === 'shin' || v === 'mae' || v === 'both' || v === 'zukan' ? v : 'shin'
   } catch {
     return 'shin'
   }
@@ -101,7 +127,14 @@ function paperMove(r: RawMove, i: number): CardMove {
     cm.inflict = { status: st, need: 2 }
   } else {
     cm.target = 'self'
-    cm.chips = [{ who: 'self', stat: text.includes('すばや') ? 'speed' : text.includes('まも') ? 'defense' : 'attack', n: 1, need: 1 }]
+    cm.chips = [
+      {
+        who: 'self',
+        stat: text.includes('すばや') ? 'speed' : text.includes('まも') ? 'defense' : 'attack',
+        n: 1,
+        need: 1,
+      },
+    ]
   }
   return cm
 }
@@ -149,13 +182,26 @@ function makeMoves(c: RawCard): CardMove[] {
 }
 
 export interface PrintedCard extends Card {
+  photo: string // 紙の カードの しゃしん（URL）
   no: number // 紙の ばんごう
   of: number
   set: 'shin' | 'mae'
 }
 
+function photoUrl(path: string): string {
+  try {
+    return new URL(path, new URL(import.meta.env.BASE_URL, document.baseURI)).href
+  } catch {
+    return path
+  }
+}
+
+// 紙の カードなら その しゃしん（ずかんの しゃしんより さき）
+export const printedPhoto = (c: Card): string | undefined => (c as Partial<PrintedCard>).photo || undefined
+
 // えらんだ デッキの カード ぜんぶ（図鑑に おなじ なまえの 虫が いれば bugId は その 虫＝しゃしんが でる）
 export function printedDeck(choice: DeckChoice, bugs: CaughtBug[]): PrintedCard[] {
+  if (choice === 'zukan') return []
   const byName = new Map<string, CaughtBug>()
   for (const b of bugs) if (!byName.has(norm(b.name))) byName.set(norm(b.name), b)
   return PRINTED.filter((c) => choice === 'both' || c.set === choice).map((c) => {
@@ -170,8 +216,9 @@ export function printedDeck(choice: DeckChoice, bugs: CaughtBug[]): PrintedCard[
       speed: c.speed,
       basic: c.attack,
       moves: makeMoves(c),
-      rarity: bug?.rarity,
-      habitat: bug?.habitat,
+      rarity: c.stars || bug?.rarity,
+      habitat: c.hab || bug?.habitat,
+      photo: photoUrl(c.photo),
       no: c.no,
       of: c.of,
       set: c.set,
@@ -182,4 +229,24 @@ export function printedDeck(choice: DeckChoice, bugs: CaughtBug[]): PrintedCard[
 export const footNoOf = (c: Card): string | undefined => {
   const p = c as Partial<PrintedCard>
   return p.no ? `${String(p.no).padStart(3, '0')}/${String(p.of).padStart(3, '0')}` : undefined
+}
+
+// ずかんの 虫で つくる カード（たりなければ まだ もっていない レア度も つかって need まいまで ふやす）
+export function zukanDeck(bugs: CaughtBug[], need = 0): Card[] {
+  const save = loadStory()
+  const out: Card[] = availableCards(bugs, save)
+  if (out.length < need) {
+    const have = new Set(out.map((c) => c.key))
+    for (const b of bugs)
+      for (const t of TIERS) {
+        if (out.length >= need) break
+        if (!have.has(`${b.id}:${t}`)) out.push(buildCard(b, save, t))
+      }
+  }
+  return out
+}
+
+// えらんだ カードの 山（ずかんの ときは need まいまで ふやす）
+export function deckCards(choice: DeckChoice, bugs: CaughtBug[], need = 0): Card[] {
+  return choice === 'zukan' ? zukanDeck(bugs, need) : printedDeck(choice, bugs)
 }

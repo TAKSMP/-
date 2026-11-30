@@ -9,11 +9,11 @@ import type { CaughtBug } from '../types'
 import { mainPhoto } from '../lib/storage'
 import { compressImage } from '../lib/image'
 import { sfx } from '../lib/sound'
-import { printedDeck, type DeckChoice } from '../lib/cardGame/printed'
+import { deckCards, printedPhoto, type DeckChoice } from '../lib/cardGame/printed'
 import { DeckChip } from '../components/DeckPicker'
 import {
   applyAction,
-    cpuAction,
+  cpuAction,
   createPageOne,
   current,
   HAND_DEFAULT,
@@ -104,14 +104,16 @@ export function orderColor(order: string): string {
   return `hsl(${h} 55% 45%)`
 }
 
-
 // -------------------------------------------------------------
 //  カードの みため
 // -------------------------------------------------------------
 // 場の いちばん うえの カード（タップ／ながおしで 大きく）
 function TopCard({ c, photo }: { c: PCard; photo?: string }) {
   const [open, setOpen] = useState(false)
-  const press = usePress(() => setOpen(true), () => setOpen(true))
+  const press = usePress(
+    () => setOpen(true),
+    () => setOpen(true),
+  )
   return (
     <>
       <div className="pc-press po-topcard" {...press}>
@@ -207,8 +209,7 @@ function Table({
   const [view, setView] = useState<HandView>(() => (loadStr(VIEW_KEY, 'list') === 'slide' ? 'slide' : 'list'))
   const centerRef = useRef<HTMLDivElement>(null)
   const seqRef = useRef(0)
-  const name = (pid?: string) =>
-    pid === me ? 'あなた' : ([...st.players, ...(st.out ?? [])].find((p) => p.id === pid)?.name ?? '？')
+  const name = (pid?: string) => (pid === me ? 'あなた' : ([...st.players, ...(st.out ?? [])].find((p) => p.id === pid)?.name ?? '？'))
 
   useEffect(() => {
     if (seqRef.current === st.seq) return
@@ -252,7 +253,11 @@ function Table({
       setDrawCount(null)
     }
     // じぶんが ひいたら、山と ばの カードが 見える ところまで もどす（したに さがらない ように）
-    if (myDraw) centerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    if (myDraw)
+      centerRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [st.seq])
 
@@ -275,11 +280,13 @@ function Table({
     if (view !== 'slide' || newCard === undefined) return
     const box = handRef.current
     const el = box?.querySelector<HTMLElement>(`[data-card="${newCard}"]`)
-    if (box && el) box.scrollTo({ left: Math.max(0, el.offsetLeft - box.clientWidth / 2 + el.clientWidth / 2), behavior: 'smooth' })
+    if (box && el)
+      box.scrollTo({
+        left: Math.max(0, el.offsetLeft - box.clientWidth / 2 + el.clientWidth / 2),
+        behavior: 'smooth',
+      })
   }, [view, newCard, st.seq])
-  const ranking = st.winner
-    ? [...st.players].sort((a, b) => (st.hands[a.id]?.length ?? 0) - (st.hands[b.id]?.length ?? 0))
-    : []
+  const ranking = st.winner ? [...st.players].sort((a, b) => (st.hands[a.id]?.length ?? 0) - (st.hands[b.id]?.length ?? 0)) : []
   const iAmOut = (st.out ?? []).some((p) => p.id === me)
   // のこり 1まいで まだ いっていない ときだけ ボタンを だす（ばんに かんけいなく）
   const canCall = !st.winner && (st.hands[me]?.length ?? 0) === 1 && !(st.called ?? []).includes(me)
@@ -374,13 +381,12 @@ function Table({
         </p>
       )}
 
-
       {!st.winner && (
         <p className={`po-turn${myTurn ? ' mine' : ''}`}>
           {drawnMine !== undefined
-              ? drawCount && st.drawMode === 'until'
-                ? `🎯 ${drawCount}まいめで だせた！ ひいた カードが そのまま だせるよ`
-                : '✨ ひいた カードが そのまま だせるよ！'
+            ? drawCount && st.drawMode === 'until'
+              ? `🎯 ${drawCount}まいめで だせた！ ひいた カードが そのまま だせるよ`
+              : '✨ ひいた カードが そのまま だせるよ！'
             : myTurn
               ? '✨ あなたの ばん！ だせる カードを タップ。なければ 山から ひこう'
               : `⏳ ${name(current(st)?.id)}の ばん`}
@@ -415,29 +421,31 @@ function Table({
       <div className={`po-hand${view === 'slide' ? ' slide' : ''}`} ref={handRef}>
         {hand.map((c) => (
           <div key={c} data-card={c} className="po-hslot">
-          <PressCard
-            key={c}
-            card={cards[c]}
-            photo={photoOf(cards[c])}
-            width={handW}
-            className={`po-hcard${c === drawnMine ? ' glow' : ''}${c === newCard ? ' new' : ''}`}
-            onTap={myTurn && !waitCall && (drawnMine === undefined || c === drawnMine) ? () => onAct({ type: 'play', card: c }) : undefined}
-            zoomExtra={
-              myTurn && !waitCall && (drawnMine === undefined || c === drawnMine)
-                ? (close) => (
-                    <button
-                      className="btn btn-big btn-primary"
-                      onClick={() => {
-                        close()
-                        onAct({ type: 'play', card: c })
-                      }}
-                    >
-                      この カードを だす
-                    </button>
-                  )
-                : undefined
-            }
-          />
+            <PressCard
+              key={c}
+              card={cards[c]}
+              photo={photoOf(cards[c])}
+              width={handW}
+              className={`po-hcard${c === drawnMine ? ' glow' : ''}${c === newCard ? ' new' : ''}`}
+              onTap={
+                myTurn && !waitCall && (drawnMine === undefined || c === drawnMine) ? () => onAct({ type: 'play', card: c }) : undefined
+              }
+              zoomExtra={
+                myTurn && !waitCall && (drawnMine === undefined || c === drawnMine)
+                  ? (close) => (
+                      <button
+                        className="btn btn-big btn-primary"
+                        onClick={() => {
+                          close()
+                          onAct({ type: 'play', card: c })
+                        }}
+                      >
+                        この カードを だす
+                      </button>
+                    )
+                  : undefined
+              }
+            />
           </div>
         ))}
       </div>
@@ -507,7 +515,7 @@ function sortHand(hand: number[], cards: PCard[], by: HandSort): number[] {
 type Phase = 'menu' | 'rules' | 'cpu' | 'netName' | 'netMenu' | 'netJoin' | 'netRoom' | 'net'
 
 export function PageOnePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
-  const allCards = useMemo(() => printedDeck(deckChoice, bugs), [deckChoice, bugs])
+  const allCards = useMemo(() => deckCards(deckChoice, bugs, 6 * HAND_MAX + 20), [deckChoice, bugs])
   const [phase, setPhase] = useState<Phase>('menu')
   const [drawMode, setDrawMode] = useState<DrawMode>(() => (loadStr(MODE_KEY, 'one') === 'until' ? 'until' : 'one'))
   const [cpuCount, setCpuCount] = useState(2)
@@ -541,7 +549,11 @@ export function PageOnePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   function startCpu() {
     const players: POPlayer[] = [
       { id: ME, name: 'あなた' },
-      ...['てんとう', 'かぶと', 'とんぼ'].slice(0, cpuCount).map((n, i) => ({ id: `cpu${i}`, name: `CPU ${n}`, cpu: 'normal' as const })),
+      ...['てんとう', 'かぶと', 'とんぼ'].slice(0, cpuCount).map((n, i) => ({
+        id: `cpu${i}`,
+        name: `CPU ${n}`,
+        cpu: 'normal' as const,
+      })),
     ]
     const deck = allCards
     setCards(deck)
@@ -633,7 +645,11 @@ export function PageOnePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       const deck = allCards
       // しゃしんは 虫ごとに 1まい、ちいさく して いっしょに おくる
       const ids = [...new Set(deck.map((c) => c.bugId))]
-      const photos = await Promise.all(ids.map((id) => compressImage(photoByBug.get(id) ?? '', 96, 5000).catch(() => '')))
+      const photos = await Promise.all(
+        ids.map((id) =>
+          deck.some((c) => c.bugId === id && printedPhoto(c)) ? '' : compressImage(photoByBug.get(id) ?? '', 96, 5000).catch(() => ''),
+        ),
+      )
       const withP = deck.map((c) => ({ ...c, p: ids.indexOf(c.bugId) }))
       const state = createPageOne(withP.length, members, room.drawMode, hs)
       await startPORoom(code, withP, photos, state)
@@ -660,7 +676,7 @@ export function PageOnePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         key={gameNo}
         st={st}
         cards={cards}
-        photoOf={(c) => photoByBug.get(c.bugId)}
+        photoOf={(c) => printedPhoto(c) ?? photoByBug.get(c.bugId)}
         me={ME}
         onAct={(a) => setSt((s) => (s ? applyAction(s, cards, ME, a) : s))}
         onQuit={() => {
@@ -681,7 +697,7 @@ export function PageOnePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           key={room.createdAt}
           st={room.state}
           cards={rc}
-          photoOf={(c) => (c.p !== undefined ? room.photos?.[c.p] : undefined) || photoByBug.get(c.bugId)}
+          photoOf={(c) => printedPhoto(c) || (c.p !== undefined ? room.photos?.[c.p] : undefined) || photoByBug.get(c.bugId)}
           me={uid}
           onAct={(a) => code && sendPOAct(code, uid, a)}
           onQuit={leaveNet}
@@ -692,38 +708,38 @@ export function PageOnePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
 
   const modePicker = (
     <>
-    <div className="po-mode">
-      <span className="po-mode-title">はじめの てふだ</span>
-      <div className="po-mode-btns four">
-        {Array.from({ length: HAND_MAX - HAND_MIN + 1 }, (_, i) => HAND_MIN + i).map((n) => (
-          <button
-            key={n}
-            type="button"
-            className={handSize === n ? 'on' : ''}
-            onClick={() => {
-              setHandSize(n)
-              saveStr(HAND_KEY, String(n))
-              sfx.tap()
-            }}
-          >
-            {n}まい
+      <div className="po-mode">
+        <span className="po-mode-title">はじめの てふだ</span>
+        <div className="po-mode-btns four">
+          {Array.from({ length: HAND_MAX - HAND_MIN + 1 }, (_, i) => HAND_MIN + i).map((n) => (
+            <button
+              key={n}
+              type="button"
+              className={handSize === n ? 'on' : ''}
+              onClick={() => {
+                setHandSize(n)
+                saveStr(HAND_KEY, String(n))
+                sfx.tap()
+              }}
+            >
+              {n}まい
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="po-mode">
+        <span className="po-mode-title">だせない ときの ルール</span>
+        <div className="po-mode-btns">
+          <button type="button" className={drawMode === 'one' ? 'on' : ''} onClick={() => setMode('one')}>
+            🃏 1まい ひく
+            <small>だせなければ つぎの ひと</small>
           </button>
-        ))}
+          <button type="button" className={drawMode === 'until' ? 'on' : ''} onClick={() => setMode('until')}>
+            🃏🃏🃏 だせるまで ひく
+            <small>だせる カードが でるまで</small>
+          </button>
+        </div>
       </div>
-    </div>
-    <div className="po-mode">
-      <span className="po-mode-title">だせない ときの ルール</span>
-      <div className="po-mode-btns">
-        <button type="button" className={drawMode === 'one' ? 'on' : ''} onClick={() => setMode('one')}>
-          🃏 1まい ひく
-          <small>だせなければ つぎの ひと</small>
-        </button>
-        <button type="button" className={drawMode === 'until' ? 'on' : ''} onClick={() => setMode('until')}>
-          🃏🃏🃏 だせるまで ひく
-          <small>だせる カードが でるまで</small>
-        </button>
-      </div>
-    </div>
     </>
   )
 
@@ -739,9 +755,12 @@ export function PageOnePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           <li>だせる カードが ない ときは 山から 1まい ひく。だせたら そのまま だす。だせなければ てふだに いれて つぎの ひとの ばん。</li>
           <li>ルールへんこうで「だせるまで ひく」にも できる。</li>
           <li>
-            のこり 1まいに なったら「📣 {CALL_WORD}」ボタンを おす。いわずに さいごの 1まいを だすと おてつきで、山から 1まい ひく（また いいわすれたら また おてつき）。
+            のこり 1まいに なったら「📣 {CALL_WORD}」ボタンを おす。いわずに さいごの 1まいを だすと おてつきで、山から 1まい ひく（また
+            いいわすれたら また おてつき）。
           </li>
-          <li>だせない カードを だそうと したり、だせる カードが あるのに 山から ひいたら「おてつき😵」。{MISS_MAX}かい おてつき したら まけ。</li>
+          <li>
+            だせない カードを だそうと したり、だせる カードが あるのに 山から ひいたら「おてつき😵」。{MISS_MAX}かい おてつき したら まけ。
+          </li>
           <li>カードを ながおし すると 大きく 見られる。</li>
           <li>さいしょに カードが 0まいに なった ひとの かち！</li>
         </ol>
@@ -820,7 +839,9 @@ export function PageOnePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     const isHost = room?.host === uid
     return (
       <div className="po-page net-battle-menu">
-        <h2 className="po-h2">あつまっています（{members.length}/{MAX_PLAYERS}人）</h2>
+        <h2 className="po-h2">
+          あつまっています（{members.length}/{MAX_PLAYERS}人）
+        </h2>
         <RoomWordCard code={code} note="この ことばを みんなに つたえてね。「カードゲーム」→「ページワン」→「つうしん」から はいるよ。" />
         <ul className="po-members">
           {members.map((m) => (
@@ -832,7 +853,8 @@ export function PageOnePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         </ul>
         {room && (
           <p className="po-small">
-            ルール：てふだ {room.handSize ?? HAND_DEFAULT}まい／{room.drawMode === 'one' ? '1まい ひく' : 'だせるまで ひく'}
+            ルール：てふだ {room.handSize ?? HAND_DEFAULT}まい／
+            {room.drawMode === 'one' ? '1まい ひく' : 'だせるまで ひく'}
           </p>
         )}
         {gone && <p className="story-notice">へやが なくなりました。</p>}
@@ -881,7 +903,10 @@ export function PageOnePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         <button className="game-card story" onClick={() => go('rules')}>
           <span className="game-emoji">📖</span>
           <span className="game-title">あそびかた</span>
-          <span className="game-desc">おなじ 目 か おなじ たいりょく なら だせる！ のこり1まいで「{CALL_WORD}」</span>
+          <span className="game-desc">
+            おなじ 目 か おなじ たいりょく なら だせる！ のこり1まいで「
+            {CALL_WORD}」
+          </span>
         </button>
       </div>
     </div>

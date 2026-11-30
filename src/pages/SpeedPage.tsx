@@ -10,7 +10,7 @@ import type { CaughtBug } from '../types'
 import { mainPhoto } from '../lib/storage'
 import { addPoints } from '../lib/points'
 import { sfx } from '../lib/sound'
-import { printedDeck, type DeckChoice } from '../lib/cardGame/printed'
+import { deckCards, printedPhoto, type DeckChoice } from '../lib/cardGame/printed'
 import { DeckChip } from '../components/DeckPicker'
 import {
   canMove,
@@ -60,10 +60,34 @@ const LEVEL_KEY = 'chomushi.speed.level.v1'
 const NAME_KEY = 'chomushi.netbattle.name'
 const WIN_POINTS = 5
 type Level = 'easy' | 'normal' | 'hard'
-const LEVELS: { id: Level; label: string; emoji: string; desc: string; ms: number }[] = [
-  { id: 'easy', label: 'ゆっくり', emoji: '🐢', desc: 'コンピューターが ゆっくり', ms: 2300 },
-  { id: 'normal', label: 'ふつう', emoji: '🐞', desc: 'ちょうど いい はやさ', ms: 1500 },
-  { id: 'hard', label: 'はやい', emoji: '⚡', desc: 'コンピューターが すばやい', ms: 950 },
+const LEVELS: {
+  id: Level
+  label: string
+  emoji: string
+  desc: string
+  ms: number
+}[] = [
+  {
+    id: 'easy',
+    label: 'ゆっくり',
+    emoji: '🐢',
+    desc: 'コンピューターが ゆっくり',
+    ms: 2300,
+  },
+  {
+    id: 'normal',
+    label: 'ふつう',
+    emoji: '🐞',
+    desc: 'ちょうど いい はやさ',
+    ms: 1500,
+  },
+  {
+    id: 'hard',
+    label: 'はやい',
+    emoji: '⚡',
+    desc: 'コンピューターが すばやい',
+    ms: 950,
+  },
 ]
 
 function loadStr(key: string, fb: string): string {
@@ -118,7 +142,10 @@ function Table({
   notice?: string | null
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
-  const pileRef = useRef<Record<Side, HTMLDivElement | null>>({ me: null, cpu: null })
+  const pileRef = useRef<Record<Side, HTMLDivElement | null>>({
+    me: null,
+    cpu: null,
+  })
   const rects = useRef(new Map<number, DOMRect>())
   const [shake, setShake] = useState<number | null>(null)
   const W = Math.min(420, window.innerWidth - 24)
@@ -153,18 +180,35 @@ function Table({
       const lift = '0 16px 26px rgba(0, 0, 0, 0.35)'
       const frames: Keyframe[] = isFresh
         ? [
-            { transform: `translate(${dx}px, ${dy}px) scale(${s})`, filter: 'brightness(0.6)' },
-            { transform: `translate(${dx * 0.45}px, ${dy * 0.45}px) scale(${(s + 1) / 2}) scaleX(0.06)`, filter: 'brightness(0.8)', offset: 0.45 },
+            {
+              transform: `translate(${dx}px, ${dy}px) scale(${s})`,
+              filter: 'brightness(0.6)',
+            },
+            {
+              transform: `translate(${dx * 0.45}px, ${dy * 0.45}px) scale(${(s + 1) / 2}) scaleX(0.06)`,
+              filter: 'brightness(0.8)',
+              offset: 0.45,
+            },
             { transform: 'none', filter: 'none' },
           ]
         : [
-            { transform: `translate(${dx}px, ${dy}px) scale(${s}) rotate(0deg)` },
-            { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 14}px) scale(${(s + 1) / 2 + 0.08}) rotate(${dx > 0 ? -6 : 6}deg)`, offset: 0.5 },
+            {
+              transform: `translate(${dx}px, ${dy}px) scale(${s}) rotate(0deg)`,
+            },
+            {
+              transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 14}px) scale(${(s + 1) / 2 + 0.08}) rotate(${dx > 0 ? -6 : 6}deg)`,
+              offset: 0.5,
+            },
             { transform: 'none' },
           ]
       el.style.zIndex = '20'
       el.style.boxShadow = isFresh ? '' : lift
-      const a = el.animate(frames, { duration: isFresh ? 420 : 340, delay, easing: 'cubic-bezier(.25,.75,.35,1)', fill: 'backwards' })
+      const a = el.animate(frames, {
+        duration: isFresh ? 420 : 340,
+        delay,
+        easing: 'cubic-bezier(.25,.75,.35,1)',
+        fill: 'backwards',
+      })
       a.onfinish = a.oncancel = () => {
         el.style.zIndex = ''
         el.style.boxShadow = ''
@@ -299,7 +343,7 @@ function Table({
 type Phase = 'menu' | 'rules' | 'cpu' | 'netName' | 'netMenu' | 'netJoin' | 'netRoom' | 'net'
 
 export function SpeedPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
-  const allCards = useMemo(() => printedDeck(deckChoice, bugs), [deckChoice, bugs])
+  const allCards = useMemo(() => deckCards(deckChoice, bugs, 52), [deckChoice, bugs])
   const [phase, setPhase] = useState<Phase>('menu')
   const [level, setLevel] = useState<Level>(() => {
     const v = loadStr(LEVEL_KEY, 'normal')
@@ -359,10 +403,7 @@ export function SpeedPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     if (!driving || st?.phase !== 'ready') return
     const first = flips === 0
     const t1 = window.setTimeout(() => setSt((s) => (s ? setCall(s, 'spee') : s)), first ? 1000 : 300)
-    const t2 = window.setTimeout(
-      () => setSt((s) => (s && s.phase === 'ready' ? setCall(flip(s), 'do') : s)),
-      first ? 2150 : 1450,
-    )
+    const t2 = window.setTimeout(() => setSt((s) => (s && s.phase === 'ready' ? setCall(flip(s), 'do') : s)), first ? 2150 : 1450)
     return () => {
       window.clearTimeout(t1)
       window.clearTimeout(t2)
@@ -527,7 +568,11 @@ export function SpeedPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     try {
       const deck = allCards
       const ids = [...new Set(deck.map((c) => c.bugId))]
-      const photos = await Promise.all(ids.map((id) => compressImage(photoByBug.get(id) ?? '', 96, 5000).catch(() => '')))
+      const photos = await Promise.all(
+        ids.map((id) =>
+          deck.some((c) => c.bugId === id && printedPhoto(c)) ? '' : compressImage(photoByBug.get(id) ?? '', 96, 5000).catch(() => ''),
+        ),
+      )
       const withP = deck.map((c) => ({ ...c, p: ids.indexOf(c.bugId) }))
       const state = createSpeed(withP.length)
       setCards(withP)
@@ -559,7 +604,7 @@ export function SpeedPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         key={gameNo}
         st={st}
         cards={cards}
-        photoOf={(c) => photoByBug.get(c.bugId)}
+        photoOf={(c) => printedPhoto(c) ?? photoByBug.get(c.bugId)}
         mySide="me"
         names={{ me: '🙂 あなた', cpu: '🤖 コンピューター' }}
         onTap={tapMine}
@@ -581,9 +626,16 @@ export function SpeedPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         key={room.createdAt}
         st={view}
         cards={viewCards}
-        photoOf={(c) => ((c as SpCard & { p?: number }).p !== undefined ? room.photos?.[(c as SpCard & { p?: number }).p!] : undefined) || photoByBug.get(c.bugId)}
+        photoOf={(c) =>
+          printedPhoto(c) ||
+          ((c as SpCard & { p?: number }).p !== undefined ? room.photos?.[(c as SpCard & { p?: number }).p!] : undefined) ||
+          photoByBug.get(c.bugId)
+        }
         mySide={mySide}
-        names={{ me: `${isHost ? '🙂' : '👤'} ${hostName}`, cpu: `${isHost ? '👤' : '🙂'} ${guestName}` }}
+        names={{
+          me: `${isHost ? '🙂' : '👤'} ${hostName}`,
+          cpu: `${isHost ? '👤' : '🙂'} ${guestName}`,
+        }}
         onTap={tapMine}
         onQuit={leaveNet}
         notice={gone && view.phase !== 'over' ? 'へやが なくなりました…' : null}
@@ -599,10 +651,14 @@ export function SpeedPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           <li>カードを はんぶんずつ わけて、じぶんの 山に する。山から 4まいを おもてで ならべる。</li>
           <li>「スピー…ド！」で、ふたりとも 山の いちばん うえを まんなかに だす。</li>
           <li>
-            まんなかの 2つの カードの どちらかと <b>おなじ 目</b> か <b>おなじ たいりょく</b> の カードを、タップして どんどん だそう！ あいた ところには 山から カードが くるよ。
+            まんなかの 2つの カードの どちらかと <b>おなじ 目</b> か <b>おなじ たいりょく</b> の カードを、タップして どんどん だそう！
+            あいた ところには 山から カードが くるよ。
           </li>
           <li>じゅんばんは ないよ。はやい ものがち！</li>
-          <li>ふたりとも だせなく なったら、また「スピー…ド！」で 山から 1まいずつ だす。山が ない ときは、じぶんの ならべた カードから 1まい えらんで だす。</li>
+          <li>
+            ふたりとも だせなく なったら、また「スピー…ド！」で 山から 1まいずつ だす。山が ない ときは、じぶんの ならべた カードから 1まい
+            えらんで だす。
+          </li>
           <li>さきに カードが ぜんぶ なくなった ほうの かち！</li>
         </ol>
         <button className="btn btn-ghost po-back" onClick={() => go('menu')}>

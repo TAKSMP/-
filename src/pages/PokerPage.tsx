@@ -11,7 +11,7 @@ import { mainPhoto } from '../lib/storage'
 import { compressImage } from '../lib/image'
 import { addPoints } from '../lib/points'
 import { sfx } from '../lib/sound'
-import { printedDeck, type DeckChoice } from '../lib/cardGame/printed'
+import { deckCards, printedPhoto, type DeckChoice } from '../lib/cardGame/printed'
 import { DeckChip } from '../components/DeckPicker'
 import {
   applyAction,
@@ -76,7 +76,6 @@ function saveStr(key: string, v: string) {
     // ほぞん できなくても あそべる
   }
 }
-
 
 // -------------------------------------------------------------
 //  やくの いちらん（いつでも ひらける）
@@ -209,7 +208,10 @@ function Table({
     if (!target) return { dx: 0, dy: 0 }
     const a = target.getBoundingClientRect()
     const b = el.getBoundingClientRect()
-    return { dx: a.left + a.width / 2 - (b.left + b.width / 2), dy: a.top + a.height / 2 - (b.top + b.height / 2) }
+    return {
+      dx: a.left + a.width / 2 - (b.left + b.width / 2),
+      dy: a.top + a.height / 2 - (b.top + b.height / 2),
+    }
   }
 
   // あたらしく きた カード（こうかん・くばり）は 山から とんでくる
@@ -232,22 +234,28 @@ function Table({
       el.style.opacity = '0'
       void el.offsetWidth // いちど かきなおして から うごかす
       timers.push(
-        window.setTimeout(() => {
-          el.style.transition = 'transform 0.5s cubic-bezier(.2,.8,.3,1), opacity 0.2s'
-          el.style.transform = ''
-          el.style.opacity = '1'
-          sfx.tap()
-        }, 120 + i * 150),
+        window.setTimeout(
+          () => {
+            el.style.transition = 'transform 0.5s cubic-bezier(.2,.8,.3,1), opacity 0.2s'
+            el.style.transform = ''
+            el.style.opacity = '1'
+            sfx.tap()
+          },
+          120 + i * 150,
+        ),
       )
     })
     timers.push(
-      window.setTimeout(() => {
-        fresh.forEach((c) => {
-          const el = slotEls.current.get(c)
-          if (el && !outgoing.current.has(c)) el.style.transition = ''
-        })
-        if (!outgoing.current.size) setAnim(false)
-      }, 120 + fresh.length * 150 + 520),
+      window.setTimeout(
+        () => {
+          fresh.forEach((c) => {
+            const el = slotEls.current.get(c)
+            if (el && !outgoing.current.has(c)) el.style.transition = ''
+          })
+          if (!outgoing.current.size) setAnim(false)
+        },
+        120 + fresh.length * 150 + 520,
+      ),
     )
     return () => timers.forEach((t) => window.clearTimeout(t))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -268,11 +276,14 @@ function Table({
       el.style.transform = `translate(${dx}px, ${dy}px) scale(0.4) rotate(-14deg)`
       el.style.opacity = '0'
     })
-    window.setTimeout(() => {
-      pick.forEach((c) => outgoing.current.delete(c))
-      setDiscardN((n) => n + pick.length)
-      onAct({ type: 'swap', cards: pick })
-    }, 450 + pick.length * 80)
+    window.setTimeout(
+      () => {
+        pick.forEach((c) => outgoing.current.delete(c))
+        setDiscardN((n) => n + pick.length)
+        onAct({ type: 'swap', cards: pick })
+      },
+      450 + pick.length * 80,
+    )
     // つうしんが こなかった（てふだが かわらなかった）ときは もとに もどす
     window.setTimeout(() => {
       if (!pick.every((c) => prevHand.current.includes(c))) return
@@ -405,9 +416,7 @@ function Table({
                   </button>
                 </>
               ) : (
-                <p className="pk-help strong">
-                  こうかんは おしまい！ てふだを たしかめて「これで いく！」を おしてね
-                </p>
+                <p className="pk-help strong">こうかんは おしまい！ てふだを たしかめて「これで いく！」を おしてね</p>
               )}
               <button
                 type="button"
@@ -520,7 +529,7 @@ function Table({
 type Phase = 'menu' | 'rules' | 'cpu' | 'netName' | 'netMenu' | 'netJoin' | 'netRoom' | 'net'
 
 export function PokerPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
-  const allCards = useMemo(() => printedDeck(deckChoice, bugs), [deckChoice, bugs])
+  const allCards = useMemo(() => deckCards(deckChoice, bugs, 35), [deckChoice, bugs])
   const deckStats = useMemo(() => roleStats(allCards), [allCards])
   const [phase, setPhase] = useState<Phase>('menu')
   const [exchanges, setExchanges] = useState(() => (loadStr(EXCH_KEY, '1') === '2' ? 2 : 1))
@@ -632,7 +641,11 @@ export function PokerPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     try {
       const deck = allCards
       const ids = [...new Set(deck.map((c) => c.bugId))]
-      const photos = await Promise.all(ids.map((id) => compressImage(photoByBug.get(id) ?? '', 96, 5000).catch(() => '')))
+      const photos = await Promise.all(
+        ids.map((id) =>
+          deck.some((c) => c.bugId === id && printedPhoto(c)) ? '' : compressImage(photoByBug.get(id) ?? '', 96, 5000).catch(() => ''),
+        ),
+      )
       const withP = deck.map((c) => ({ ...c, p: ids.indexOf(c.bugId) }))
       const state = createPoker(withP.length, members, room.exchanges, undefined, deckStats.order)
       await startPKRoom(code, withP, photos, state)
@@ -659,7 +672,7 @@ export function PokerPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         key={gameNo}
         st={st}
         cards={cards}
-        photoOf={(c) => photoByBug.get(c.bugId)}
+        photoOf={(c) => printedPhoto(c) ?? photoByBug.get(c.bugId)}
         me={ME}
         canNext
         onAct={(a) => setSt((s) => (s ? applyAction(s, cards, ME, a) : s))}
@@ -681,7 +694,7 @@ export function PokerPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           key={room.createdAt}
           st={room.state}
           cards={rc}
-          photoOf={(c) => (c.p !== undefined ? room.photos?.[c.p] : undefined) || photoByBug.get(c.bugId)}
+          photoOf={(c) => printedPhoto(c) || (c.p !== undefined ? room.photos?.[c.p] : undefined) || photoByBug.get(c.bugId)}
           me={uid}
           canNext={room.host === uid}
           onAct={(a) => code && sendPKAct(code, uid, a)}
@@ -721,7 +734,8 @@ export function PokerPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         <ol>
           <li>みんなに カードを 5まい くばる。</li>
           <li>
-            いらない カードを タップして えらび、「こうかん」で 山の カードと とりかえる。こうかん できるのは 1かい か 2かい（さいしょに えらぶ）。
+            いらない カードを タップして えらび、「こうかん」で 山の カードと とりかえる。こうかん できるのは 1かい か 2かい（さいしょに
+            えらぶ）。
           </li>
           <li>てふだを たしかめて「✋ これで いく！」。こうかん しないで いっても いいよ。</li>
           <li>みんなが そろったら カードを 見せあって、いちばん つよい やくの ひとの かち！</li>
@@ -819,7 +833,11 @@ export function PokerPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             </li>
           ))}
         </ul>
-        {room && <p className="po-small">ルール：こうかん {room.exchanges}かい／{ROUNDS}ラウンド</p>}
+        {room && (
+          <p className="po-small">
+            ルール：こうかん {room.exchanges}かい／{ROUNDS}ラウンド
+          </p>
+        )}
         {gone && <p className="story-notice">へやが なくなりました。</p>}
         {notice && <p className="story-notice">{notice}</p>}
         {isHost ? (

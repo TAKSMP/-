@@ -73,7 +73,7 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
     setGame(g)
   }
   // カードを えらぶ がめん（カードゲームを えらんだ あと）
-  function withDeck(title: ReactNode, sub: string, body: (d: DeckChoice) => ReactNode) {
+  function withDeck(title: ReactNode, sub: string, minBugs: number, body: (d: DeckChoice) => ReactNode) {
     if (!deck)
       return frame(
         'cardMenu',
@@ -81,6 +81,7 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
         header(title, sub),
         <DeckPicker
           bugs={bugs}
+          minBugs={minBugs}
           onPick={(d) => {
             saveDeckChoice(d)
             setDeck(d)
@@ -328,25 +329,25 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
 
   // ちょうむしカードバトル（紙の カードゲームと おなじ ルール）
   if (game === 'cardGame') {
-    return withDeck('⚔️ ちょうむしカードバトル', 'デッキ 4まいで たいせん！', (d) => (
+    return withDeck('⚔️ ちょうむしカードバトル', 'デッキ 4まいで たいせん！', 4, (d) => (
       <CardGamePage key={d} bugs={bugs} deck={d} onChangeDeck={changeDeck} />
     ))
   }
 
   if (game === 'speed') {
-    return withDeck('⚡ ちょうむしスピード', 'はやい ものがち！ おなじ 目 か たいりょく なら だせる', (d) => (
+    return withDeck('⚡ ちょうむしスピード', 'はやい ものがち！ おなじ 目 か たいりょく なら だせる', 4, (d) => (
       <SpeedPage key={d} bugs={bugs} deck={d} onChangeDeck={changeDeck} />
     ))
   }
 
   if (game === 'poker') {
-    return withDeck('🎴 ちょうむしポーカー', '5まいで やくを つくって しょうぶ！', (d) => (
+    return withDeck('🎴 ちょうむしポーカー', '5まいで やくを つくって しょうぶ！', 6, (d) => (
       <PokerPage key={d} bugs={bugs} deck={d} onChangeDeck={changeDeck} />
     ))
   }
 
   if (game === 'pageOne') {
-    return withDeck('🃏 ちょうむしページワン', 'おなじ 目 か おなじ たいりょく なら だせる！', (d) => (
+    return withDeck('🃏 ちょうむしページワン', 'おなじ 目 か おなじ たいりょく なら だせる！', 4, (d) => (
       <PageOnePage key={d} bugs={bugs} deck={d} onChangeDeck={changeDeck} />
     ))
   }

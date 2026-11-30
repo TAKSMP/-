@@ -53,6 +53,16 @@
   align-items: center;
   justify-content: center;
 }
+.dp-backs.zukan {
+  font-size: 34px;
+}
+.dp-card:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.dp-card.zukan {
+  background: #f1f7ff;
+}
 .dp-backs.both > * {
   position: absolute;
 }
