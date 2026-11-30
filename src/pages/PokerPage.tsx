@@ -80,14 +80,6 @@ function saveStr(key: string, v: string) {
 // -------------------------------------------------------------
 //  やくの いちらん（いつでも ひらける）
 // -------------------------------------------------------------
-// でる かくりつ（こども むけ）
-function probText(p: number | undefined): string {
-  if (p === undefined) return ''
-  if (p <= 0) return 'この カードでは でない'
-  if (p < 0.001) return 'とても でにくい'
-  if (p < 0.01) return `1000かいに ${Math.round(p * 1000)}かいくらい`
-  return `100かいに ${Math.round(p * 100)}かいくらい`
-}
 function RoleGuide({ stats, onClose }: { stats?: RoleStats; onClose: () => void }) {
   return (
     <div className="modal-backdrop pk-guide-back" onClick={onClose}>
@@ -112,7 +104,6 @@ function RoleGuide({ stats, onClose }: { stats?: RoleStats; onClose: () => void 
                 <span className="pk-guide-body">
                   <b>{r.name}</b>
                   <small>{r.how}</small>
-                  {stats && r.key !== 'nashi' && <em className="pk-guide-prob">🎲 くばった とき {probText(stats.prob[r.key])}</em>}
                 </span>
               </li>
             ))}
