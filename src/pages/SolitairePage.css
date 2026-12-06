@@ -14,7 +14,7 @@
   align-items: center;
   gap: 6px;
 }
-.so-table .so-btn {
+.so-bar .so-btn {
   flex: 0 0 auto;
   padding: 6px 9px;
   font-size: 12px;
@@ -349,4 +349,223 @@
 .so-help-note {
   font-size: 12px;
   color: #7a6852;
+}
+
+/* ---------- ルール・あそびかた ---------- */
+.page.play:has(.sr-page) > .page-head {
+  display: none;
+}
+.so-rules-btn {
+  align-self: center;
+  margin-top: 4px;
+}
+.sr-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sr-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.sr-tabs button {
+  border: 3px solid #e6dfc4;
+  border-radius: 14px;
+  background: #fffdf3;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 900;
+  color: #5a4632;
+  padding: 8px 2px;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.sr-tabs button.on {
+  border-color: #5b9e36;
+  background: #eef8e6;
+  color: #2f6b1e;
+}
+.sr-body-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sr-sec {
+  background: #fffaf0;
+  border-radius: 16px;
+  padding: 12px 14px;
+  box-shadow: 0 2px 0 #e9dcc0;
+}
+.sr-sec h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: #6b4423;
+}
+.sr-sec p,
+.sr-sec li {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #3d2f22;
+}
+.sr-sec ol {
+  margin: 0;
+  padding-left: 1.3em;
+}
+.sr-sec b {
+  color: #c0582c;
+}
+.sr-ex {
+  margin-top: 10px;
+  background: linear-gradient(170deg, #3f8a4f, #2f7040);
+  border-radius: 12px;
+  padding: 10px 8px 8px;
+}
+.sr-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.sr-row.wrap {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.sr-note {
+  margin: 6px 0 0 !important;
+  text-align: center;
+  color: #fff !important;
+  font-size: 12px !important;
+  font-weight: 800;
+}
+.sr-small {
+  margin-top: 6px !important;
+  font-size: 12px !important;
+  color: #7a6852 !important;
+}
+.sr-label {
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  writing-mode: vertical-rl;
+}
+.sr-arrow {
+  color: #fff;
+  font-weight: 900;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.sr-dots {
+  color: #fff;
+  font-weight: 900;
+  text-align: center;
+}
+.sr-big {
+  font-size: 22px;
+}
+.sr-card {
+  position: relative;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 61px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  background: #fffdf6;
+  border: 2px solid var(--oc, #999);
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.sr-card.down {
+  border-color: #f6efe0;
+  background: #fff;
+}
+.sr-card.sel {
+  box-shadow: 0 0 0 3px #ff7a3d;
+}
+.sr-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--oc, #999);
+  color: #fff;
+  line-height: 1.05;
+  padding: 1px 0 2px;
+  border-radius: 3px 3px 0 0;
+}
+.sr-head i {
+  font-style: normal;
+  font-size: 8px;
+  font-weight: 800;
+  white-space: nowrap;
+  letter-spacing: -0.3px;
+}
+.sr-head b {
+  font-size: 13px;
+  font-weight: 900;
+}
+.sr-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  background: #eef3e6;
+  border-radius: 0 0 3px 3px;
+}
+.sr-mark {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  font-size: 16px;
+  line-height: 1;
+}
+.sr-stack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.sr-stack > .sr-card + .sr-card {
+  margin-top: -52px;
+}
+.sr-found {
+  border: 2px solid var(--oc);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--oc);
+  background: #fff;
+}
+.sr-pyr {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-top: 8px;
+  background: linear-gradient(170deg, #3f8a4f, #2f7040);
+  border-radius: 12px;
+  padding: 10px 0 6px;
+}
+.sr-pyr .sr-row + .sr-row {
+  margin-top: -28px;
+}
+.sr-common {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #5a4632;
+  background: #f3ecdf;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.sr-play {
+  position: sticky;
+  bottom: 10px;
+  align-self: center;
+}
+.sr-sec .sr-head b {
+  color: #fff;
 }

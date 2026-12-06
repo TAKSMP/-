@@ -49,6 +49,7 @@ import {
   type PyrState,
   type SolState,
 } from '../lib/solitaire/engine'
+import { SolitaireRules } from './SolitaireRules'
 import './SolitairePage.css'
 
 interface Props {
@@ -58,8 +59,22 @@ interface Props {
 }
 
 const MODES: { id: Mode; emoji: string; name: string; desc: string; points: number; cls: string }[] = [
-  { id: 'golf', emoji: '⛳', name: 'ちょうむしゴルフ', desc: '目 か たいりょくが おなじ カードを どんどん とろう！', points: 5, cls: 'battle' },
-  { id: 'klon', emoji: '🂡', name: 'ちょうむしクロンダイク', desc: 'ふつうの ソリティア。目ごとに たいりょくの 小さい じゅんに あつめよう', points: 10, cls: 'story' },
+  {
+    id: 'golf',
+    emoji: '⛳',
+    name: 'ちょうむしゴルフ',
+    desc: '目 か たいりょくが おなじ カードを どんどん とろう！',
+    points: 5,
+    cls: 'battle',
+  },
+  {
+    id: 'klon',
+    emoji: '🂡',
+    name: 'ちょうむしクロンダイク',
+    desc: 'ふつうの ソリティア。目ごとに たいりょくの 小さい じゅんに あつめよう',
+    points: 10,
+    cls: 'story',
+  },
   { id: 'pyr', emoji: '🔺', name: 'ちょうむしピラミッド', desc: 'たいりょくを たして ぴったりの 2まいを とろう！', points: 8, cls: 'quiz' },
 ]
 
@@ -204,6 +219,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const [hist, setHist] = useState<SolState[]>([])
   const [zoom, setZoom] = useState<number | null>(null)
   const [help, setHelp] = useState(false)
+  const [rules, setRules] = useState<Mode | null>(null)
   const [won, setWon] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [pSel, setPSel] = useState<PSel | null>(null)
@@ -262,8 +278,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   }, [st, won, mode])
 
   // クロンダイク：ぜんぶ おもてで やまふだも なければ じどうで あげる
-  const autoReady =
-    st?.mode === 'klon' && !won && !st.stock.length && !st.waste.length && st.cols.every((c) => c.every((x) => x.up))
+  const autoReady = st?.mode === 'klon' && !won && !st.stock.length && !st.waste.length && st.cols.every((c) => c.every((x) => x.up))
   const [auto, setAuto] = useState(false)
   useEffect(() => {
     if (!auto || !st || st.mode !== 'klon' || won) return
@@ -290,6 +305,25 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     return pyrStuck(st, cards)
   }, [st, cards, won])
 
+  // ---------------- ルール・あそびかた ----------------
+  if (rules) {
+    const playing = !!(mode && st)
+    return (
+      <SolitaireRules
+        initial={rules}
+        onBack={() => setRules(null)}
+        onPlay={
+          playing
+            ? undefined
+            : (m) => {
+                setRules(null)
+                start(m)
+              }
+        }
+      />
+    )
+  }
+
   // ---------------- メニュー ----------------
   if (!mode || !st) {
     return (
@@ -304,6 +338,9 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             </button>
           ))}
         </div>
+        <button className="btn btn-ghost so-rules-btn" onClick={() => (sfx.tap(), setRules('golf'))}>
+          📖 ルール・あそびかた
+        </button>
       </div>
     )
   }
@@ -360,7 +397,14 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           />
           <div className="so-waste" style={{ width: cw * 1.4, height: ch * 1.4 }}>
             {top !== undefined && (
-              <SCard id={top} card={cards[top]} photo={photoOf(top)} cls="big" style={{ width: cw * 1.4, height: ch * 1.4 }} onZoom={setZoom} />
+              <SCard
+                id={top}
+                card={cards[top]}
+                photo={photoOf(top)}
+                cls="big"
+                style={{ width: cw * 1.4, height: ch * 1.4 }}
+                onZoom={setZoom}
+              />
             )}
           </div>
           <div className="so-count">
@@ -412,15 +456,9 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             const t = last(f)
             const g = FOUND_GROUPS[fi]
             return (
-              <div
-                key={fi}
-                className="so-found"
-                style={{ width: cw, height: ch, ['--oc' as string]: fi < 4 ? orderColor(g) : '#9a8a78' }}
-              >
+              <div key={fi} className="so-found" style={{ width: cw, height: ch, ['--oc' as string]: fi < 4 ? orderColor(g) : '#9a8a78' }}>
                 <span className="so-found-label">{fi < 4 ? shortOrder(g) : 'そのほか'}</span>
-                {t !== undefined && (
-                  <SCard id={t} card={cards[t]} photo={photoOf(t)} style={{ width: cw, height: ch }} onZoom={setZoom} />
-                )}
+                {t !== undefined && <SCard id={t} card={cards[t]} photo={photoOf(t)} style={{ width: cw, height: ch }} onZoom={setZoom} />}
               </div>
             )
           })}
@@ -645,6 +683,15 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             </h3>
             <HelpText mode={mode} st={st} />
             <p className="so-help-note">カードを タップすると うごくよ。ながおしで 大きく 見られる。</p>
+            <button
+              className="btn btn-ghost so-rules-btn"
+              onClick={() => {
+                setHelp(false)
+                setRules(mode)
+              }}
+            >
+              📖 くわしい ルールを 見る
+            </button>
           </div>
         </div>
       )}
@@ -668,7 +715,9 @@ function HelpText({ mode, st }: { mode: Mode; st: SolState }) {
   if (mode === 'klon')
     return (
       <ul>
-        <li>れつには「ちがう 目」で「たいりょくが おなじか 小さい」カードを したに かさねられる。かさなった カードは まとめて うごかせる。</li>
+        <li>
+          れつには「ちがう 目」で「たいりょくが おなじか 小さい」カードを したに かさねられる。かさなった カードは まとめて うごかせる。
+        </li>
         <li>からっぽの れつには どの カードでも おける。</li>
         <li>うえの わくに、目ごとに たいりょくの 小さい じゅんに あつめる（チョウ・コウチュウ・トンボ・バッタ・そのほか）。</li>
         <li>あつめられるのは、その なかまで いちばん たいりょくが 小さい カード。</li>
