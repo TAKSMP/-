@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CaughtBug } from '../types'
 import { mainPhoto } from '../lib/storage'
 import { addPoints } from '../lib/points'
+import { CardPointsReward } from '../components/CardPointsReward'
 import { sfx } from '../lib/sound'
 import { deckCards, printedPhoto, type DeckChoice } from '../lib/cardGame/printed'
 import { DeckChip } from '../components/DeckPicker'
@@ -281,6 +282,18 @@ function Table({
   }
 
   const won = st.winner === mySide
+  const buttons = (
+    <div className="po-result-btns">
+      {onAgain && (
+        <button className="btn btn-big btn-primary" onClick={onAgain}>
+          🔁 もういちど
+        </button>
+      )}
+      <button className="btn btn-big" onClick={onQuit}>
+        おわる
+      </button>
+    </div>
+  )
   return (
     <div className={`sp-table${wide ? ' wide' : ''}`} ref={rootRef}>
       {notice && <p className="po-notice">{notice}</p>}
@@ -325,17 +338,11 @@ function Table({
       {st.phase === 'over' ? (
         <div className={`po-result sp-result ${won ? 'win' : 'lose'}`}>
           <b>{won ? '🏆 あなたの かち！' : `😢 ${names[opp].replace(/^\S+\s/, '')}の かち…`}</b>
-          {won && <p className="sp-points">🎁 虫ポイント +{WIN_POINTS}</p>}
-          <div className="po-result-btns">
-            {onAgain && (
-              <button className="btn btn-big btn-primary" onClick={onAgain}>
-                🔁 もういちど
-              </button>
-            )}
-            <button className="btn btn-big" onClick={onQuit}>
-              おわる
-            </button>
-          </div>
+          {won ? (
+            <CardPointsReward basePoints={WIN_POINTS}>{buttons}</CardPointsReward>
+          ) : (
+            buttons
+          )}
         </div>
       ) : (
         <button className="btn btn-ghost po-quit" onClick={onQuit}>

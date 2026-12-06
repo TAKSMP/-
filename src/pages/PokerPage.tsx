@@ -10,6 +10,7 @@ import type { CaughtBug } from '../types'
 import { mainPhoto } from '../lib/storage'
 import { compressImage } from '../lib/image'
 import { addPoints } from '../lib/points'
+import { CardPointsReward } from '../components/CardPointsReward'
 import { sfx } from '../lib/sound'
 import { deckCards, printedPhoto, type DeckChoice } from '../lib/cardGame/printed'
 import { DeckChip } from '../components/DeckPicker'
@@ -496,7 +497,7 @@ function Table({
                 : '🏆 あなたの ゆうしょう！'
               : `${(st.champions ?? []).map(name).join('と ')}の ゆうしょう！`}
           </b>
-          {(st.champions ?? []).includes(me) && <p className="pk-points">🎁 虫ポイント +{WIN_POINTS}</p>}
+          {(st.champions ?? []).includes(me) && <CardPointsReward basePoints={WIN_POINTS} className="pk-points" />}
           <ol>
             {[...st.players]
               .sort((a, b) => (st.wins[b.id] ?? 0) - (st.wins[a.id] ?? 0))

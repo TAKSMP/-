@@ -13,6 +13,7 @@ import { isWide, useViewport } from '../lib/viewport'
 import { mainPhoto } from '../lib/storage'
 import { sfx } from '../lib/sound'
 import { addPoints } from '../lib/points'
+import { CardPointsReward } from '../components/CardPointsReward'
 import { orderColor } from './PageOnePage'
 import {
   DEAL_SIZE,
@@ -813,15 +814,16 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           <div className="modal so-win-in">
             <div className="so-win-emoji">🎉</div>
             <h3>クリア！</h3>
-            <p className="sp-points">🎁 虫ポイント +{meta.points}</p>
-            <div className="so-win-btns">
-              <button className="btn btn-primary" onClick={() => start(mode)}>
-                🔄 もういちど
-              </button>
-              <button className="btn btn-ghost" onClick={() => setMode(null)}>
-                ほかの ゲーム
-              </button>
-            </div>
+            <CardPointsReward basePoints={meta.points}>
+              <div className="so-win-btns">
+                <button className="btn btn-primary" onClick={() => start(mode)}>
+                  🔄 もういちど
+                </button>
+                <button className="btn btn-ghost" onClick={() => setMode(null)}>
+                  ほかの ゲーム
+                </button>
+              </div>
+            </CardPointsReward>
           </div>
         </div>
       )}

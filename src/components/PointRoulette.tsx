@@ -1,11 +1,12 @@
 // =============================================================
-//  虫ポイントの ばいばいルーレット（昆虫検定で 10もん ぜんぶ せいかい したとき）
+//  虫ポイントの ばいばいルーレット
+//  （昆虫検定で 10もん ぜんぶ せいかい したとき／カードゲームで ポイントを もらう たび）
 // -------------------------------------------------------------
 //  ・円ばんが まわりつづけ、STOP を おすと ゆっくり とまる
 //  ・どこで とまるかは STOP を おした しゅんかんに くじで きめる（目おし できない）
 //  ・わくの おおきさは でやすさと おなじ わりあい（×1:30% ×1.5:30% ×2:20% ×3:15% ×10:5%）
 // =============================================================
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { sfx } from '../lib/sound'
 
 export interface RouletteSlot {
@@ -66,9 +67,10 @@ type Phase = 'spin' | 'stopping' | 'done'
 interface Props {
   basePoints: number // この回で もらった ポイント（×1 の とき）
   onResult: (slot: RouletteSlot) => void
+  lead?: ReactNode // うえの ひとこと（なければ 昆虫検定よう）
 }
 
-export function PointRoulette({ basePoints, onResult }: Props) {
+export function PointRoulette({ basePoints, onResult, lead }: Props) {
   const [phase, setPhase] = useState<Phase>('spin')
   const [result, setResult] = useState<number | null>(null)
   const wheelRef = useRef<SVGGElement>(null)
@@ -138,7 +140,11 @@ export function PointRoulette({ basePoints, onResult }: Props) {
   return (
     <div className="roulette">
       <p className="roulette-lead">
-        🎉 ぜんもん せいかい！ ルーレットで <b>{basePoints}P</b> が ふえるかも！
+        {lead ?? (
+          <>
+            🎉 ぜんもん せいかい！ ルーレットで <b>{basePoints}P</b> が ふえるかも！
+          </>
+        )}
       </p>
       <div className="roulette-wheel-wrap">
         <svg className="roulette-svg" viewBox="-150 -158 300 308" role="img" aria-label="ルーレット">

@@ -9,6 +9,8 @@ import type { CaughtBug } from '../types'
 import { mainPhoto } from '../lib/storage'
 import { compressImage } from '../lib/image'
 import { sfx } from '../lib/sound'
+import { addPoints } from '../lib/points'
+import { CardPointsReward } from '../components/CardPointsReward'
 import { deckCards, printedPhoto, type DeckChoice } from '../lib/cardGame/printed'
 import { DeckChip } from '../components/DeckPicker'
 import { isWide, tableW, useViewport } from '../lib/viewport'
@@ -49,6 +51,8 @@ import { CardBack } from '../components/CardView'
 import { PaperCard, PressCard, usePress, CardZoom } from '../components/PaperCard'
 import './CardGamePage.css'
 import './PageOnePage.css'
+
+const WIN_POINTS = 5 // かったら もらえる 虫ポイント
 
 interface Props {
   bugs: CaughtBug[]
@@ -211,6 +215,19 @@ function Table({
   const centerRef = useRef<HTMLDivElement>(null)
   const seqRef = useRef(0)
   const name = (pid?: string) => (pid === me ? 'あなた' : ([...st.players, ...(st.out ?? [])].find((p) => p.id === pid)?.name ?? '？'))
+
+  // かったら 虫ポイント（1ゲームに 1かい だけ）
+  const paid = useRef(false)
+  useEffect(() => {
+    if (!st.winner) {
+      paid.current = false
+      return
+    }
+    if (st.winner === me && !paid.current) {
+      paid.current = true
+      addPoints(WIN_POINTS)
+    }
+  }, [st.winner, me])
 
   useEffect(() => {
     if (seqRef.current === st.seq) return
@@ -466,6 +483,7 @@ function Table({
       {st.winner && (
         <div className={`po-result ${st.winner === me ? 'win' : 'lose'}`}>
           <b>{st.winner === me ? '🏆 あなたの かち！' : `${name(st.winner)}の かち！`}</b>
+          {st.winner === me && <CardPointsReward basePoints={WIN_POINTS} />}
           <ol>
             {ranking.map((p) => (
               <li key={p.id}>
