@@ -664,3 +664,38 @@
     opacity: 1;
   }
 }
+
+/* ---------- クロンダイク：ドラッグ ---------- */
+.so-card.drag {
+  touch-action: none;
+}
+.so-card.dragging {
+  z-index: 500 !important;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.45);
+  cursor: grabbing;
+}
+.so-col.can::before,
+.so-col.can:empty::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  top: -3px;
+  bottom: -3px;
+  min-height: calc(var(--cw, 50px) * 1.4 + 6px);
+  border-radius: 8px;
+  background: rgba(255, 224, 102, 0.18);
+  box-shadow: 0 0 0 2px rgba(255, 224, 102, 0.7);
+  pointer-events: none;
+}
+.so-col.can.over::before {
+  background: rgba(255, 224, 102, 0.4);
+  box-shadow: 0 0 0 3px #ffe066;
+}
+.so-found.can {
+  box-shadow: 0 0 0 3px rgba(255, 224, 102, 0.8);
+}
+.so-found.can.over {
+  box-shadow: 0 0 0 4px #ffe066;
+  background: rgba(255, 224, 102, 0.35);
+}

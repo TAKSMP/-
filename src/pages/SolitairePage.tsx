@@ -1,6 +1,6 @@
 // =============================================================
 //  ちょうむしソリティア（ゴルフ／クロンダイク／ピラミッド）
-//  ・カードを タップすると うごく。ながおしで 大きく 見られる
+//  ・ゴルフ・ピラミッドは タップ、クロンダイクは ドラッグで うごく。ながおしで 大きく 見られる
 //  ・「もどす」で ひとつ まえに もどれる
 // =============================================================
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -27,7 +27,9 @@ import {
   golfLeft,
   golfStuck,
   golfTake,
-  klonAuto,
+  klonCanToCol,
+  klonToCol,
+  foundOf,
   klonDone,
   klonFlip,
   klonFoundOk,
@@ -115,6 +117,7 @@ function SCard({
   style,
   onTap,
   onZoom,
+  onDrag,
 }: {
   id: number
   card: Card
@@ -124,8 +127,11 @@ function SCard({
   style?: CSSProperties
   onTap?: () => void
   onZoom: (id: number) => void
+  onDrag?: (e: React.PointerEvent<HTMLDivElement>) => void
 }) {
-  const press = usePress(() => !down && onZoom(id), onTap)
+  const pressed = usePress(() => !down && onZoom(id), onTap)
+  // ドラッグできる カードは じぶんで ゆびの うごきを みる（ながおしも その なかで）
+  const press = onDrag ? { onPointerDown: onDrag } : pressed
   if (down)
     return (
       <div className={`so-card down ${cls ?? ''}`} data-cid={id} style={style} {...press}>
@@ -183,6 +189,7 @@ function useFlip(dep: unknown, root: React.RefObject<HTMLDivElement | null>) {
     })
     prev.current = now
   }, [dep, root])
+  return prev
 }
 
 // ボードの はばから カードの おおきさを きめる
@@ -225,6 +232,9 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const [msg, setMsg] = useState<string | null>(null)
   const [pSel, setPSel] = useState<PSel | null>(null)
   const [shake, setShake] = useState<string | null>(null)
+  // クロンダイクの ドラッグ：おける ところ と ゆびの した
+  const [drop, setDrop] = useState<{ cols: boolean[]; found: number | null } | null>(null)
+  const [over, setOver] = useState<string | null>(null)
   // ピラミッド：たした けいさんを 見せる（あっていても まちがっていても）
   const [calc, setCalc] = useState<{ n: number; a: number; b?: number; sum: number; ok: boolean } | null>(null)
   const calcTimer = useRef<number | undefined>(undefined)
@@ -244,7 +254,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       : 62
   const cw = useCardW(boardRef, maxW, `${mode}${wide}`, wide && mode !== 'klon' ? 200 : 0)
   const ch = Math.round((cw * 88) / 63)
-  useFlip(st, boardRef)
+  const flipPrev = useFlip(st, boardRef)
 
   const photoOf = (id: number) => {
     const c = cards[id]
@@ -434,12 +444,91 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   }
 
   // ---------------- クロンダイク ----------------
-  function klonMove(k: KlonState, from: KFrom, key: string) {
-    const s = klonAuto(k, cards, from)
-    if (s) {
-      sfx.tap()
-      commit(s)
-    } else nope(key)
+  // カードを ゆびで つかんで、おきたい ところへ はこぶ
+  function startDrag(e: React.PointerEvent<HTMLDivElement>, k: KlonState, from: KFrom, ids: number[]) {
+    if (e.button !== undefined && e.button > 0) return
+    const root = boardRef.current
+    if (!root || won) return
+    e.preventDefault()
+    const els = ids.map((id) => root.querySelector<HTMLElement>(`[data-cid="${id}"]`)).filter((x): x is HTMLElement => !!x)
+    const sx = e.clientX
+    const sy = e.clientY
+    let dx = 0
+    let dy = 0
+    let moving = false
+    const okCols = [...Array(7).keys()].map((to) => klonCanToCol(k, cards, from, to))
+    const okFound = ids.length === 1 && from.kind !== 'found' && klonFoundOk(k, cards, ids[0]) ? foundOf(cards[ids[0]]) : null
+    // ゆびの したの おきば
+    const hit = (x: number, y: number): string | null => {
+      for (const el of root.querySelectorAll<HTMLElement>('[data-found]')) {
+        const r = el.getBoundingClientRect()
+        if (x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) return `f${el.dataset.found}`
+      }
+      const colsBox = root.querySelector<HTMLElement>('.so-cols')?.getBoundingClientRect()
+      if (!colsBox || y < colsBox.top - ch * 0.4) return null
+      for (const el of root.querySelectorAll<HTMLElement>('[data-col]')) {
+        const r = el.getBoundingClientRect()
+        if (x >= r.left - 3 && x <= r.right + 3) return `c${el.dataset.col}`
+      }
+      return null
+    }
+    const longTimer = window.setTimeout(() => {
+      if (moving) return
+      finish()
+      setZoom(ids[0])
+    }, 450)
+    const move = (ev: PointerEvent) => {
+      dx = ev.clientX - sx
+      dy = ev.clientY - sy
+      if (!moving) {
+        if (Math.hypot(dx, dy) < 6) return
+        moving = true
+        window.clearTimeout(longTimer)
+        setDrop({ cols: okCols, found: okFound })
+        els.forEach((el) => el.classList.add('dragging'))
+      }
+      els.forEach((el) => (el.style.transform = `translate(${dx}px, ${dy}px)`))
+      setOver(hit(ev.clientX, ev.clientY))
+    }
+    const finish = () => {
+      window.clearTimeout(longTimer)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+    }
+    const up = (ev: PointerEvent) => {
+      finish()
+      if (!moving) {
+        setMsg('カードを おきたい ところまで ゆびで うごかしてね')
+        return
+      }
+      const h = hit(ev.clientX, ev.clientY)
+      let next: KlonState | null = null
+      if (h?.startsWith('f') && okFound !== null && Number(h.slice(1)) === okFound) next = klonToFound(k, cards, from)
+      else if (h?.startsWith('c') && okCols[Number(h.slice(1))]) next = klonToCol(k, cards, from, Number(h.slice(1)))
+      if (next) els.forEach((el) => flipPrev.current.set(el.dataset.cid as string, el.getBoundingClientRect()))
+      els.forEach((el) => {
+        el.style.transform = ''
+        el.classList.remove('dragging')
+      })
+      setDrop(null)
+      setOver(null)
+      if (next) {
+        sfx.tap()
+        commit(next)
+      } else {
+        if (h) sfx.error()
+        els.forEach((el) =>
+          el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }], {
+            duration: 220,
+            easing: 'cubic-bezier(.2,.8,.3,1)',
+          }),
+        )
+      }
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
   function klonBoard(k: KlonState) {
     const w = last(k.waste)
@@ -462,10 +551,10 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
                 id={w}
                 card={cards[w]}
                 photo={photoOf(w)}
-                cls={shake === 'kw' ? 'shake' : ''}
+                cls="drag"
                 style={{ width: cw, height: ch }}
                 onZoom={setZoom}
-                onTap={() => klonMove(k, { kind: 'waste' }, 'kw')}
+                onDrag={(e) => startDrag(e, k, { kind: 'waste' }, [w])}
               />
             )}
           </div>
@@ -473,9 +562,24 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             const t = last(f)
             const g = FOUND_GROUPS[fi]
             return (
-              <div key={fi} className="so-found" style={{ width: cw, height: ch, ['--oc' as string]: fi < 4 ? orderColor(g) : '#9a8a78' }}>
+              <div
+                key={fi}
+                data-found={fi}
+                className={`so-found${drop?.found === fi ? ' can' : ''}${over === `f${fi}` ? ' over' : ''}`}
+                style={{ width: cw, height: ch, ['--oc' as string]: fi < 4 ? orderColor(g) : '#9a8a78' }}
+              >
                 <span className="so-found-label">{fi < 4 ? shortOrder(g) : 'そのほか'}</span>
-                {t !== undefined && <SCard id={t} card={cards[t]} photo={photoOf(t)} style={{ width: cw, height: ch }} onZoom={setZoom} />}
+                {t !== undefined && (
+                  <SCard
+                    id={t}
+                    card={cards[t]}
+                    photo={photoOf(t)}
+                    cls="drag"
+                    style={{ width: cw, height: ch }}
+                    onZoom={setZoom}
+                    onDrag={(e) => startDrag(e, k, { kind: 'found', f: fi }, [t])}
+                  />
+                )}
               </div>
             )
           })}
@@ -489,7 +593,12 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
               return t
             })
             return (
-              <div key={ci} className="so-col" style={{ width: cw, height: (tops[tops.length - 1] ?? 0) + ch }}>
+              <div
+                key={ci}
+                data-col={ci}
+                className={`so-col${drop?.cols[ci] ? ' can' : ''}${over === `c${ci}` ? ' over' : ''}`}
+                style={{ width: cw, height: (tops[tops.length - 1] ?? 0) + ch }}
+              >
                 {!col.length && <span className="so-slot" style={{ width: cw, height: ch }} />}
                 {col.map((x, r) => (
                   <SCard
@@ -498,15 +607,20 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
                     card={cards[x.id]}
                     photo={photoOf(x.id)}
                     down={!x.up}
-                    cls={`${shake === `k${ci}-${r}` ? 'shake' : ''} ${
-                      x.up && r === col.length - 1 && klonFoundOk(k, cards, x.id) ? 'ok' : ''
-                    }`}
+                    cls={`${x.up ? 'drag' : ''} ${x.up && r === col.length - 1 && klonFoundOk(k, cards, x.id) ? 'ok' : ''}`}
                     style={{ width: cw, height: ch, top: tops[r] }}
                     onZoom={setZoom}
-                    onTap={() => {
-                      if (!x.up) return
-                      klonMove(k, { kind: 'col', col: ci, row: r }, `k${ci}-${r}`)
-                    }}
+                    onDrag={
+                      x.up
+                        ? (e) =>
+                            startDrag(
+                              e,
+                              k,
+                              { kind: 'col', col: ci, row: r },
+                              col.slice(r).map((y) => y.id),
+                            )
+                        : undefined
+                    }
                   />
                 ))}
               </div>
@@ -721,7 +835,10 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
               {meta.emoji} {meta.name}
             </h3>
             <HelpText mode={mode} st={st} />
-            <p className="so-help-note">カードを タップすると うごくよ。ながおしで 大きく 見られる。</p>
+            <p className="so-help-note">
+              {mode === 'klon' ? 'カードを ゆびで つかんで おきたい ところへ うごかしてね。' : 'カードを タップすると うごくよ。'}
+              ながおしで 大きく 見られる。
+            </p>
             <button
               className="btn btn-ghost so-rules-btn"
               onClick={() => {
@@ -761,6 +878,7 @@ function HelpText({ mode, st }: { mode: Mode; st: SolState }) {
         <li>うえの わくに、目ごとに たいりょくの 小さい じゅんに あつめる（チョウ・コウチュウ・トンボ・バッタ・そのほか）。</li>
         <li>あつめられるのは、その なかまで いちばん たいりょくが 小さい カード。</li>
         <li>やまふだを タップすると 1まい めくれる。なくなったら もういちど さいしょから。</li>
+        <li>カードは ゆびで つかんで、おきたい ところへ うごかす（ドラッグ）。おける ところが ひかるよ。</li>
         <li>ぜんぶ あつめたら クリア！</li>
       </ul>
     )
