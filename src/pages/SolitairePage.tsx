@@ -9,6 +9,7 @@ import type { Card } from '../lib/cardGame/cards'
 import { deckCards, footNoOf, printedPhoto, type DeckChoice } from '../lib/cardGame/printed'
 import { CardZoom, usePress } from '../components/PaperCard'
 import { DeckChip } from '../components/DeckPicker'
+import { isWide, useViewport } from '../lib/viewport'
 import { mainPhoto } from '../lib/storage'
 import { sfx } from '../lib/sound'
 import { addPoints } from '../lib/points'
@@ -185,7 +186,7 @@ function useFlip(dep: unknown, root: React.RefObject<HTMLDivElement | null>) {
 }
 
 // ボードの はばから カードの おおきさを きめる
-function useCardW(root: React.RefObject<HTMLDivElement | null>, max: number, key: unknown) {
+function useCardW(root: React.RefObject<HTMLDivElement | null>, max: number, key: unknown, reserve = 0) {
   const [w, setW] = useState(48)
   useLayoutEffect(() => {
     const el = root.current
@@ -193,13 +194,13 @@ function useCardW(root: React.RefObject<HTMLDivElement | null>, max: number, key
     const calc = () => {
       const cs = getComputedStyle(el)
       const inner = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
-      setW(Math.max(34, Math.min(max, Math.floor((inner - 6 * 5) / 7))))
+      setW(Math.max(34, Math.min(max, Math.floor((inner - reserve - 6 * 5) / 7))))
     }
     calc()
     const ro = new ResizeObserver(calc)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [root, max, key])
+  }, [root, max, key, reserve])
   return w
 }
 
@@ -225,7 +226,15 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const [pSel, setPSel] = useState<PSel | null>(null)
   const [shake, setShake] = useState<string | null>(null)
   const boardRef = useRef<HTMLDivElement>(null)
-  const cw = useCardW(boardRef, mode === 'pyr' ? 58 : 62, mode)
+  const vp = useViewport()
+  const wide = isWide(vp)
+  // よこむきの 大きい がめんでは たかさに あわせて カードを 大きく
+  const maxW = wide
+    ? Math.floor(mode === 'golf' ? (vp.h - 190) / 2.45 / 1.4 : mode === 'pyr' ? (vp.h - 220) / 4.2 / 1.4 : (vp.h - 260) / 3.6 / 1.4)
+    : mode === 'pyr'
+      ? 58
+      : 62
+  const cw = useCardW(boardRef, maxW, `${mode}${wide}`, wide && mode !== 'klon' ? 200 : 0)
   const ch = Math.round((cw * 88) / 63)
   useFlip(st, boardRef)
 
@@ -623,7 +632,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   else board = pyrBoard(st)
 
   return (
-    <div className={`so-table ${mode}`}>
+    <div className={`so-table ${mode}${wide ? ' wide' : ''}`} style={{ ['--cw' as string]: `${cw}px` }}>
       <div className="so-bar">
         <button className="btn btn-ghost so-btn" onClick={() => (sfx.tap(), setMode(null))}>
           ←やめる

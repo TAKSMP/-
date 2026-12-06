@@ -569,3 +569,41 @@
 .sr-sec .sr-head b {
   color: #fff;
 }
+
+/* よこむきの 大きい がめん：やまふだ・だいふだは みぎに たてに */
+.so-table.wide .so-board {
+  min-height: 0;
+}
+.so-table.golf.wide .so-board,
+.so-table.pyr.wide .so-board {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  justify-items: center;
+  column-gap: 20px;
+  padding: 14px 18px;
+}
+.so-table.golf.wide .so-board > :not(.so-bottom),
+.so-table.pyr.wide .so-board > :not(.so-bottom) {
+  grid-column: 1;
+}
+.so-table.wide .so-board > .so-bottom {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  flex-direction: column;
+  width: auto;
+}
+
+/* カードの 大きさに あわせて もじも 大きく */
+.so-head i {
+  font-size: max(8px, calc(var(--cw, 50px) * 0.16));
+}
+.so-head b {
+  font-size: max(14px, calc(var(--cw, 50px) * 0.28));
+}
+.so-card.big .so-head i {
+  font-size: max(10px, calc(var(--cw, 50px) * 0.2));
+}
+.so-card.big .so-head b {
+  font-size: max(19px, calc(var(--cw, 50px) * 0.36));
+}

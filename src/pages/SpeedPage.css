@@ -214,3 +214,54 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* よこむきの 大きい がめん：あいて ｜ 台札 ｜ じぶん */
+.sp-table.wide {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  grid-template-areas:
+    'notice notice notice'
+    'obar . mbar'
+    'orow center mrow'
+    'msg msg msg'
+    'foot foot foot';
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 8px;
+}
+.sp-table.wide > .po-notice {
+  grid-area: notice;
+}
+.sp-table.wide > .sp-bar.opp {
+  grid-area: obar;
+}
+.sp-table.wide > .sp-bar.mine {
+  grid-area: mbar;
+}
+.sp-table.wide > .sp-row.opp {
+  grid-area: orow;
+}
+.sp-table.wide > .sp-row.mine {
+  grid-area: mrow;
+}
+.sp-table.wide > .sp-row {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  justify-content: center;
+  gap: 10px;
+}
+.sp-table.wide > .sp-center {
+  grid-area: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+}
+.sp-table.wide > .sp-choose {
+  grid-area: msg;
+}
+.sp-table.wide > .po-result,
+.sp-table.wide > .po-quit {
+  grid-area: foot;
+  justify-self: center;
+}

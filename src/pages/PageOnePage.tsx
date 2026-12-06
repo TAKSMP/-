@@ -11,6 +11,7 @@ import { compressImage } from '../lib/image'
 import { sfx } from '../lib/sound'
 import { deckCards, printedPhoto, type DeckChoice } from '../lib/cardGame/printed'
 import { DeckChip } from '../components/DeckPicker'
+import { isWide, tableW, useViewport } from '../lib/viewport'
 import {
   applyAction,
   cpuAction,
@@ -108,7 +109,7 @@ export function orderColor(order: string): string {
 //  カードの みため
 // -------------------------------------------------------------
 // 場の いちばん うえの カード（タップ／ながおしで 大きく）
-function TopCard({ c, photo }: { c: PCard; photo?: string }) {
+function TopCard({ c, photo, w = 150 }: { c: PCard; photo?: string; w?: number }) {
   const [open, setOpen] = useState(false)
   const press = usePress(
     () => setOpen(true),
@@ -117,7 +118,7 @@ function TopCard({ c, photo }: { c: PCard; photo?: string }) {
   return (
     <>
       <div className="pc-press po-topcard" {...press}>
-        <PaperCard card={c} photo={photo} width={150} />
+        <PaperCard card={c} photo={photo} width={w} />
       </div>
       {open && <CardZoom card={c} photo={photo} onClose={() => setOpen(false)} />}
     </>
@@ -270,9 +271,13 @@ function Table({
   const hand = sortHand([...(st.hands[me] ?? [])].reverse(), cards, sortBy)
   const drawnMine = st.drawn?.pid === me ? st.drawn.card : undefined
   const newCard = st.log.some((e) => e.t === 'draw' && e.pid === me) ? (st.hands[me] ?? [])[(st.hands[me] ?? []).length - 1] : undefined
-  const listW = Math.floor(Math.min(420, window.innerWidth - 24) / 3) - 8
+  const vp = useViewport()
+  const wide = isWide(vp)
+  // よこむきの 大きい がめんでは みぎ はんぶんに てふだ（4れつ）
+  const handBox = wide ? Math.floor((Math.min(vp.w, 1040) - 48) * 0.56) : tableW(vp)
+  const listW = Math.floor(handBox / (wide ? 4 : 3)) - 8
   // スライドは 3まい 見える おおきさ
-  const slideW = Math.floor((Math.min(420, window.innerWidth - 24) - 2 * 6) / 3)
+  const slideW = Math.floor((handBox - 2 * 6) / 3)
   const handW = view === 'slide' ? slideW : listW
 
   // スライドの ときは、ひいた カードが 見える ところまで よこに うごかす（がめんは うごかさない）
@@ -295,7 +300,7 @@ function Table({
   const myMiss = st.miss?.[me] ?? 0
 
   return (
-    <div className="po-table">
+    <div className={`po-table${wide ? ' wide' : ''}`}>
       {/* てふだの ならべかた・みかた（うえに だす） */}
       <div className="po-handbar top">
         <div className="po-seg" role="group" aria-label="ならべかた">
@@ -343,116 +348,120 @@ function Table({
         </div>
       </div>
 
-      <div className="po-others">
-        {st.players
-          .filter((p) => p.id !== me)
-          .map((p) => (
-            <div key={p.id} className={`po-other${current(st)?.id === p.id && !st.winner ? ' turn' : ''}`}>
-              <span className="po-other-name">
-                {p.cpu ? '🤖' : '👤'} {p.name}
-              </span>
-              <span className="po-other-cards">
-                <CardBack width={18} />×{st.hands[p.id]?.length ?? 0}
-              </span>
-              {(st.called ?? []).includes(p.id) && <span className="po-other-miss">📣 いった！</span>}
-              {(st.miss?.[p.id] ?? 0) > 0 && <span className="po-other-miss">{'😵'.repeat(st.miss?.[p.id] ?? 0)}</span>}
+      <div className="po-left">
+        <div className="po-others">
+          {st.players
+            .filter((p) => p.id !== me)
+            .map((p) => (
+              <div key={p.id} className={`po-other${current(st)?.id === p.id && !st.winner ? ' turn' : ''}`}>
+                <span className="po-other-name">
+                  {p.cpu ? '🤖' : '👤'} {p.name}
+                </span>
+                <span className="po-other-cards">
+                  <CardBack width={18} />×{st.hands[p.id]?.length ?? 0}
+                </span>
+                {(st.called ?? []).includes(p.id) && <span className="po-other-miss">📣 いった！</span>}
+                {(st.miss?.[p.id] ?? 0) > 0 && <span className="po-other-miss">{'😵'.repeat(st.miss?.[p.id] ?? 0)}</span>}
+              </div>
+            ))}
+        </div>
+
+        <div className="po-center" ref={centerRef}>
+          <div className="po-pile">
+            <button
+              type="button"
+              className="po-back"
+              disabled={!myTurn || waitCall || drawnMine !== undefined}
+              onClick={() => onAct({ type: 'draw' })}
+            >
+              <CardBack width={92} />
+              <b className="po-pile-count">{st.pile.length}まい</b>
+            </button>
+            <small>{st.drawMode === 'one' ? '1まい ひく' : 'だせるまで ひく'}</small>
+          </div>
+          <div className="po-top">{topCard && <TopCard key={top} c={topCard} photo={photoOf(topCard)} w={wide ? 190 : 150} />}</div>
+        </div>
+        {topCard && !st.winner && (
+          <p className="po-hint">
+            <b style={{ color: orderColor(topCard.order) }}>{topCard.order}</b> か <b>❤️{topCard.hp}</b> の カードが だせるよ
+          </p>
+        )}
+
+        {!st.winner && (
+          <p className={`po-turn${myTurn ? ' mine' : ''}`}>
+            {drawnMine !== undefined
+              ? drawCount && st.drawMode === 'until'
+                ? `🎯 ${drawCount}まいめで だせた！ ひいた カードが そのまま だせるよ`
+                : '✨ ひいた カードが そのまま だせるよ！'
+              : myTurn
+                ? '✨ あなたの ばん！ だせる カードを タップ。なければ 山から ひこう'
+                : `⏳ ${name(current(st)?.id)}の ばん`}
+          </p>
+        )}
+
+        {drawnMine !== undefined && (
+          <button type="button" className="po-call po-playnow" onClick={() => onAct({ type: 'play', card: drawnMine })}>
+            ▶ このまま だせる！
+          </button>
+        )}
+        {canCall && (
+          <button type="button" className="po-call" onClick={() => onAct({ type: 'call' })}>
+            📣 {CALL_WORD}
+          </button>
+        )}
+        {saidCall && <p className="po-said">📣 {CALL_WORD} いった！</p>}
+        {missMsg && (
+          <div className="po-missmsg" onClick={() => setMissMsg(null)}>
+            <b>😵 おてつき！</b>
+            <span>{missMsg}</span>
+          </div>
+        )}
+        {myMiss > 0 && !st.winner && (
+          <p className="po-miss">
+            おてつき {'😵'.repeat(myMiss)}
+            {'⚪'.repeat(Math.max(0, MISS_MAX - myMiss))}（{MISS_MAX}かいで まけ）
+          </p>
+        )}
+        {iAmOut && !st.winner && <p className="po-turn">😢 まけ… みんなの ゲームを 見ていよう</p>}
+      </div>
+
+      <div className="po-right">
+        <div className={`po-hand${view === 'slide' ? ' slide' : ''}`} ref={handRef}>
+          {hand.map((c) => (
+            <div key={c} data-card={c} className="po-hslot">
+              <PressCard
+                key={c}
+                card={cards[c]}
+                photo={photoOf(cards[c])}
+                width={handW}
+                className={`po-hcard${c === drawnMine ? ' glow' : ''}${c === newCard ? ' new' : ''}`}
+                onTap={
+                  myTurn && !waitCall && (drawnMine === undefined || c === drawnMine) ? () => onAct({ type: 'play', card: c }) : undefined
+                }
+                zoomExtra={
+                  myTurn && !waitCall && (drawnMine === undefined || c === drawnMine)
+                    ? (close) => (
+                        <button
+                          className="btn btn-big btn-primary"
+                          onClick={() => {
+                            close()
+                            onAct({ type: 'play', card: c })
+                          }}
+                        >
+                          この カードを だす
+                        </button>
+                      )
+                    : undefined
+                }
+              />
             </div>
           ))}
-      </div>
-
-      <div className="po-center" ref={centerRef}>
-        <div className="po-pile">
-          <button
-            type="button"
-            className="po-back"
-            disabled={!myTurn || waitCall || drawnMine !== undefined}
-            onClick={() => onAct({ type: 'draw' })}
-          >
-            <CardBack width={92} />
-            <b className="po-pile-count">{st.pile.length}まい</b>
-          </button>
-          <small>{st.drawMode === 'one' ? '1まい ひく' : 'だせるまで ひく'}</small>
         </div>
-        <div className="po-top">{topCard && <TopCard key={top} c={topCard} photo={photoOf(topCard)} />}</div>
+        <p className="po-count">
+          てふだ {hand.length}まい（カードを ながおし すると 大きく 見られるよ
+          {view === 'slide' ? '・よこに スライドして ぜんぶ 見てね' : ''}）
+        </p>
       </div>
-      {topCard && !st.winner && (
-        <p className="po-hint">
-          <b style={{ color: orderColor(topCard.order) }}>{topCard.order}</b> か <b>❤️{topCard.hp}</b> の カードが だせるよ
-        </p>
-      )}
-
-      {!st.winner && (
-        <p className={`po-turn${myTurn ? ' mine' : ''}`}>
-          {drawnMine !== undefined
-            ? drawCount && st.drawMode === 'until'
-              ? `🎯 ${drawCount}まいめで だせた！ ひいた カードが そのまま だせるよ`
-              : '✨ ひいた カードが そのまま だせるよ！'
-            : myTurn
-              ? '✨ あなたの ばん！ だせる カードを タップ。なければ 山から ひこう'
-              : `⏳ ${name(current(st)?.id)}の ばん`}
-        </p>
-      )}
-
-      {drawnMine !== undefined && (
-        <button type="button" className="po-call po-playnow" onClick={() => onAct({ type: 'play', card: drawnMine })}>
-          ▶ このまま だせる！
-        </button>
-      )}
-      {canCall && (
-        <button type="button" className="po-call" onClick={() => onAct({ type: 'call' })}>
-          📣 {CALL_WORD}
-        </button>
-      )}
-      {saidCall && <p className="po-said">📣 {CALL_WORD} いった！</p>}
-      {missMsg && (
-        <div className="po-missmsg" onClick={() => setMissMsg(null)}>
-          <b>😵 おてつき！</b>
-          <span>{missMsg}</span>
-        </div>
-      )}
-      {myMiss > 0 && !st.winner && (
-        <p className="po-miss">
-          おてつき {'😵'.repeat(myMiss)}
-          {'⚪'.repeat(Math.max(0, MISS_MAX - myMiss))}（{MISS_MAX}かいで まけ）
-        </p>
-      )}
-      {iAmOut && !st.winner && <p className="po-turn">😢 まけ… みんなの ゲームを 見ていよう</p>}
-
-      <div className={`po-hand${view === 'slide' ? ' slide' : ''}`} ref={handRef}>
-        {hand.map((c) => (
-          <div key={c} data-card={c} className="po-hslot">
-            <PressCard
-              key={c}
-              card={cards[c]}
-              photo={photoOf(cards[c])}
-              width={handW}
-              className={`po-hcard${c === drawnMine ? ' glow' : ''}${c === newCard ? ' new' : ''}`}
-              onTap={
-                myTurn && !waitCall && (drawnMine === undefined || c === drawnMine) ? () => onAct({ type: 'play', card: c }) : undefined
-              }
-              zoomExtra={
-                myTurn && !waitCall && (drawnMine === undefined || c === drawnMine)
-                  ? (close) => (
-                      <button
-                        className="btn btn-big btn-primary"
-                        onClick={() => {
-                          close()
-                          onAct({ type: 'play', card: c })
-                        }}
-                      >
-                        この カードを だす
-                      </button>
-                    )
-                  : undefined
-              }
-            />
-          </div>
-        ))}
-      </div>
-      <p className="po-count">
-        てふだ {hand.length}まい（カードを ながおし すると 大きく 見られるよ
-        {view === 'slide' ? '・よこに スライドして ぜんぶ 見てね' : ''}）
-      </p>
 
       {st.winner && (
         <div className={`po-result ${st.winner === me ? 'win' : 'lose'}`}>

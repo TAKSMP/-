@@ -6,6 +6,7 @@
 //  ・まんなかの メッセージは タップするたびに 1つずつ すすむ
 // =============================================================
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { isWide, useViewport } from '../lib/viewport'
 import type { CardMove } from '../lib/cardGame/cards'
 import {
   activeOf,
@@ -274,7 +275,11 @@ export function CardBattleStage({ state, me, photos, myName, foeName, onCommand,
     if ((tk === 'foe' && foes.length > 1) || (tk === 'ally' && mine.length > 1)) {
       setPending({ move: idx, m })
       // ねらう カードが 見える ように
-      setTimeout(() => document.querySelector(tk === 'foe' ? '.cb-row.foe' : '.cb-row.mine')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+      setTimeout(
+        () =>
+          document.querySelector(tk === 'foe' ? '.cb-row.foe' : '.cb-row.mine')?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+        50,
+      )
       return
     }
     const target = tk === 'foe' ? (foes[0] ?? activeOf(state, foe)[0])?.uid : tk === 'ally' ? actor.uid : undefined
@@ -289,7 +294,12 @@ export function CardBattleStage({ state, me, photos, myName, foeName, onCommand,
     setPending(null)
   }
 
-  const W = Math.floor((Math.min(560, window.innerWidth) - 32 - 10) / 2)
+  const vp = useViewport()
+  const wide = isWide(vp)
+  // よこむきの 大きい がめん：ひだりに あいて・まんなかに メッセージ・みぎに じぶん
+  const W = wide
+    ? Math.floor(Math.min((vp.h - 250) / 1.42, (Math.min(vp.w, 1040) - 48 - 300 - 40) / 4))
+    : Math.floor((Math.min(560, vp.w) - 32 - 10) / 2)
 
   function row(side: SideId) {
     const pickSide = pending ? (targetKind(pending.m) === 'ally' ? me : foe) : null
@@ -348,14 +358,9 @@ export function CardBattleStage({ state, me, photos, myName, foeName, onCommand,
   const canTap = !caughtUp || (!state.over && !myChoice && !!onAdvance)
 
   return (
-    <div className="cg-stage">
+    <div className={`cg-stage${wide ? ' wide' : ''}`}>
       {rolling && ev?.d && (
-        <DiceRoll
-          key={ev.id}
-          result={ev.d}
-          text={renderText(state, ev.t.replace(/^🎲\d /, ''), me)}
-          onClose={() => setRolled(ev.id)}
-        />
+        <DiceRoll key={ev.id} result={ev.d} text={renderText(state, ev.t.replace(/^🎲\d /, ''), me)} onClose={() => setRolled(ev.id)} />
       )}
       {bench(foe)}
       {row(foe)}
@@ -396,78 +401,80 @@ export function CardBattleStage({ state, me, photos, myName, foeName, onCommand,
       {row(me)}
       {bench(me)}
 
-      {myChoice && actor && !pending && (
-        <div className="cg-command" ref={cmdRef}>
-          <p className="cg-command-title">
-            <b>{actor.card.name}</b> の ばん！ わざを えらんでね
-          </p>
-          <div className="cg-command-list">
-            {actor.card.moves.map((m, i) => {
-              const left = actor.usesLeft[i] ?? 0
-              const off = left <= 0 || (actor.sealed ?? 0) > 0
-              return (
-                <button key={i} type="button" className="cg-cmd" disabled={off} onClick={() => choose(i, m)}>
-                  <MoveBox m={m} left={left} compact />
-                </button>
-              )
-            })}
-            <button type="button" className="cg-cmd basic" onClick={() => choose(-1, null)}>
-              <div className="cg-move k-attack">
-                <span className="cg-move-ic">
-                  <b>⚔️</b>
-                </span>
-                <span className="cg-move-body">
-                  <span className="cg-move-head">
-                    <b className="cg-move-name">こうげき</b>
-                    <span className="cg-dots inf">∞</span>
+      <div className="cb-after">
+        {myChoice && actor && !pending && (
+          <div className="cg-command" ref={cmdRef}>
+            <p className="cg-command-title">
+              <b>{actor.card.name}</b> の ばん！ わざを えらんでね
+            </p>
+            <div className="cg-command-list">
+              {actor.card.moves.map((m, i) => {
+                const left = actor.usesLeft[i] ?? 0
+                const off = left <= 0 || (actor.sealed ?? 0) > 0
+                return (
+                  <button key={i} type="button" className="cg-cmd" disabled={off} onClick={() => choose(i, m)}>
+                    <MoveBox m={m} left={left} compact />
+                  </button>
+                )
+              })}
+              <button type="button" className="cg-cmd basic" onClick={() => choose(-1, null)}>
+                <div className="cg-move k-attack">
+                  <span className="cg-move-ic">
+                    <b>⚔️</b>
                   </span>
-                  <span className="cg-move-text">あいて1ぴきに {actor.card.basic}ダメージ。なんかいでも つかえる。</span>
-                </span>
-                <span className="cg-move-big">{actor.card.basic}</span>
-              </div>
-            </button>
-          </div>
-        </div>
-      )}
-      {myChoice && pending && (
-        <div className="cg-command target" ref={cmdRef}>
-          <p className="cg-command-title">
-            {pending.m ? `${pending.m.emoji}${pending.m.name}` : '⚔️こうげき'}：
-            {targetKind(pending.m) === 'ally' ? 'だれに つかう？' : 'どの あいてを ねらう？'} 🎯の カードを タップ
-          </p>
-          <button type="button" className="btn btn-ghost" onClick={() => setPending(null)}>
-            ← わざを えらびなおす
-          </button>
-        </div>
-      )}
-      {resultShown && (
-        <div ref={cmdRef} className={`cg-result ${state.winner === me ? 'win' : state.winner === 'draw' ? 'draw' : 'lose'}`}>
-          <b>{state.winner === me ? '🏆 かち！' : state.winner === 'draw' ? '🤝 ひきわけ' : '😢 まけ…'}</b>
-          <span>
-            {state.winner === me
-              ? 'あいての 虫を ぜんぶ たおした！'
-              : state.winner === 'draw'
-                ? 'おなじ ときに ぜんいん たおれた'
-                : 'つぎは デッキを かえて みよう'}
-          </span>
-          <div className="cg-result-btns">
-            {onAgain && (
-              <button className="btn btn-big btn-primary" onClick={onAgain}>
-                🔁 もういちど
+                  <span className="cg-move-body">
+                    <span className="cg-move-head">
+                      <b className="cg-move-name">こうげき</b>
+                      <span className="cg-dots inf">∞</span>
+                    </span>
+                    <span className="cg-move-text">あいて1ぴきに {actor.card.basic}ダメージ。なんかいでも つかえる。</span>
+                  </span>
+                  <span className="cg-move-big">{actor.card.basic}</span>
+                </div>
               </button>
-            )}
-            <button className="btn btn-big" onClick={onQuit}>
-              おわる
+            </div>
+          </div>
+        )}
+        {myChoice && pending && (
+          <div className="cg-command target" ref={cmdRef}>
+            <p className="cg-command-title">
+              {pending.m ? `${pending.m.emoji}${pending.m.name}` : '⚔️こうげき'}：
+              {targetKind(pending.m) === 'ally' ? 'だれに つかう？' : 'どの あいてを ねらう？'} 🎯の カードを タップ
+            </p>
+            <button type="button" className="btn btn-ghost" onClick={() => setPending(null)}>
+              ← わざを えらびなおす
             </button>
           </div>
-        </div>
-      )}
-      <p className="cb-help">カードを ながおし すると 大きく 見られるよ</p>
-      {!state.over && (
-        <button type="button" className="btn btn-ghost cg-quit" onClick={onQuit}>
-          🏳️ バトルを やめる
-        </button>
-      )}
+        )}
+        {resultShown && (
+          <div ref={cmdRef} className={`cg-result ${state.winner === me ? 'win' : state.winner === 'draw' ? 'draw' : 'lose'}`}>
+            <b>{state.winner === me ? '🏆 かち！' : state.winner === 'draw' ? '🤝 ひきわけ' : '😢 まけ…'}</b>
+            <span>
+              {state.winner === me
+                ? 'あいての 虫を ぜんぶ たおした！'
+                : state.winner === 'draw'
+                  ? 'おなじ ときに ぜんいん たおれた'
+                  : 'つぎは デッキを かえて みよう'}
+            </span>
+            <div className="cg-result-btns">
+              {onAgain && (
+                <button className="btn btn-big btn-primary" onClick={onAgain}>
+                  🔁 もういちど
+                </button>
+              )}
+              <button className="btn btn-big" onClick={onQuit}>
+                おわる
+              </button>
+            </div>
+          </div>
+        )}
+        <p className="cb-help">カードを ながおし すると 大きく 見られるよ</p>
+        {!state.over && (
+          <button type="button" className="btn btn-ghost cg-quit" onClick={onQuit}>
+            🏳️ バトルを やめる
+          </button>
+        )}
+      </div>
     </div>
   )
 }

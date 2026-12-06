@@ -384,3 +384,46 @@
 .pk-slot {
   will-change: transform;
 }
+
+.pk-left,
+.pk-right {
+  display: contents;
+}
+/* よこむきの 大きい がめん：ひだりに あいて・やく・山、みぎに てふだ */
+.pk-table.wide {
+  display: grid;
+  grid-template-columns: minmax(0, 40fr) minmax(0, 60fr);
+  column-gap: 18px;
+  row-gap: 10px;
+  align-items: start;
+}
+.pk-table.wide > .pk-topbar,
+.pk-table.wide > .pk-show,
+.pk-table.wide > :not(.pk-left):not(.pk-right) {
+  grid-column: 1 / -1;
+}
+.pk-table.wide > .pk-left,
+.pk-table.wide > .pk-right {
+  grid-column: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.pk-table.wide .pk-hand {
+  gap: 8px;
+}
+.pk-table.wide .pk-show {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.pk-table.wide .pk-show > :not(.pk-show-row) {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+.pk-table.wide > .btn {
+  justify-self: center;
+  width: auto;
+  min-width: 260px;
+}

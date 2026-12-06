@@ -13,6 +13,7 @@ import { addPoints } from '../lib/points'
 import { sfx } from '../lib/sound'
 import { deckCards, printedPhoto, type DeckChoice } from '../lib/cardGame/printed'
 import { DeckChip } from '../components/DeckPicker'
+import { isWide, tableW, useViewport } from '../lib/viewport'
 import {
   applyAction,
   cpuChoice,
@@ -186,8 +187,11 @@ function Table({
   const now = evaluate(cards, hand, st.order)
   const nowRole = roleOf(now.rank, st.order)
   const stats = useMemo(() => roleStats(cards), [cards])
-  const W = Math.min(420, window.innerWidth - 24)
-  const cardW = Math.floor((W - 4 * 6) / 5)
+  const vp = useViewport()
+  const wide = isWide(vp)
+  const W = wide ? Math.floor((Math.min(vp.w, 1040) - 64) / 2) : tableW(vp)
+  // よこむきでは みぎ がわに てふだを 大きく
+  const cardW = wide ? Math.floor(((Math.min(vp.w, 1040) - 48) * 0.6 - 4 * 8) / 5) : Math.floor((W - 4 * 6) / 5)
   const paid = useRef(false)
 
   // ラウンドや こうかんで てが かわったら えらびなおし
@@ -318,7 +322,7 @@ function Table({
   const others = st.players.filter((p) => p.id !== me)
 
   return (
-    <div className="pk-table">
+    <div className={`pk-table${wide ? ' wide' : ''}`}>
       <div className="pk-topbar">
         <RoleButton stats={stats} />
         <span className="pk-round">
@@ -335,99 +339,103 @@ function Table({
 
       {st.phase === 'exchange' && (
         <>
-          <div className="pk-others">
-            {others.map((p) => (
-              <div key={p.id} className={`pk-other${st.done[p.id] ? ' done' : ''}`}>
-                <span className="pk-other-name">
-                  {p.cpu ? '🤖' : '👤'} {p.name}
-                </span>
-                <span className="pk-other-backs">
-                  {Array.from({ length: HAND_SIZE }, (_, i) => (
-                    <CardBack key={i} width={16} />
-                  ))}
-                </span>
-                <span className="pk-other-state">
-                  {st.done[p.id] ? '✋ しょうぶ！' : `🔄 こうかん ${st.used[p.id] ?? 0}/${st.exchanges}`}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <div className="pk-now">
-            いまの やく：
-            <b>
-              {nowRole.emoji} {nowRole.name}
-            </b>
-            <small>（たいりょく ごうけい {now.sum}）</small>
-          </div>
-
-          <div className="pk-field">
-            <div className="pk-stack" ref={pileRef}>
-              <span className="pk-stack-cards">
-                <CardBack width={40} />
-                <CardBack width={40} />
-                <CardBack width={40} />
-              </span>
-              <small>やまふだ（{st.pile.length}）</small>
+          <div className="pk-left">
+            <div className="pk-others">
+              {others.map((p) => (
+                <div key={p.id} className={`pk-other${st.done[p.id] ? ' done' : ''}`}>
+                  <span className="pk-other-name">
+                    {p.cpu ? '🤖' : '👤'} {p.name}
+                  </span>
+                  <span className="pk-other-backs">
+                    {Array.from({ length: HAND_SIZE }, (_, i) => (
+                      <CardBack key={i} width={16} />
+                    ))}
+                  </span>
+                  <span className="pk-other-state">
+                    {st.done[p.id] ? '✋ しょうぶ！' : `🔄 こうかん ${st.used[p.id] ?? 0}/${st.exchanges}`}
+                  </span>
+                </div>
+              ))}
             </div>
-            <div className={`pk-stack discard${discardN ? '' : ' empty'}`} ref={discardRef}>
-              <span className="pk-stack-cards">
-                {discardN ? (
-                  Array.from({ length: Math.min(3, discardN) }, (_, i) => <CardBack key={i} width={40} />)
+
+            <div className="pk-now">
+              いまの やく：
+              <b>
+                {nowRole.emoji} {nowRole.name}
+              </b>
+              <small>（たいりょく ごうけい {now.sum}）</small>
+            </div>
+
+            <div className="pk-field">
+              <div className="pk-stack" ref={pileRef}>
+                <span className="pk-stack-cards">
+                  <CardBack width={40} />
+                  <CardBack width={40} />
+                  <CardBack width={40} />
+                </span>
+                <small>やまふだ（{st.pile.length}）</small>
+              </div>
+              <div className={`pk-stack discard${discardN ? '' : ' empty'}`} ref={discardRef}>
+                <span className="pk-stack-cards">
+                  {discardN ? (
+                    Array.from({ length: Math.min(3, discardN) }, (_, i) => <CardBack key={i} width={40} />)
+                  ) : (
+                    <span className="pk-stack-blank" />
+                  )}
+                </span>
+                <small>すてば（{discardN}）</small>
+              </div>
+            </div>
+          </div>
+
+          <div className="pk-right">
+            <div className="pk-hand">
+              {hand.map((c) => (
+                <div
+                  key={c}
+                  ref={(el) => {
+                    if (el) slotEls.current.set(c, el)
+                    else slotEls.current.delete(c)
+                  }}
+                  className={`pk-slot${sel.includes(c) ? ' sel' : ''}`}
+                >
+                  {sel.includes(c) && <span className="pk-swap-badge">こうかん</span>}
+                  <PressCard card={cards[c]} photo={photoOf(cards[c])} width={cardW} onTap={() => toggle(c)} />
+                  <CardTag c={cards[c]} />
+                </div>
+              ))}
+            </div>
+
+            {!done ? (
+              <div className="pk-actions">
+                {left > 0 ? (
+                  <>
+                    <p className="pk-help">
+                      こうかん したい カードを タップ（あと {left}かい こうかん できる）。ながおしで 大きく 見られるよ
+                    </p>
+                    <button type="button" className="btn btn-big btn-primary" disabled={!sel.length || anim} onClick={doSwap}>
+                      🔄 {sel.length ? `${sel.length}まい こうかん する` : 'カードを えらんでね'}
+                    </button>
+                  </>
                 ) : (
-                  <span className="pk-stack-blank" />
+                  <p className="pk-help strong">こうかんは おしまい！ てふだを たしかめて「これで いく！」を おしてね</p>
                 )}
-              </span>
-              <small>すてば（{discardN}）</small>
-            </div>
-          </div>
-
-          <div className="pk-hand">
-            {hand.map((c) => (
-              <div
-                key={c}
-                ref={(el) => {
-                  if (el) slotEls.current.set(c, el)
-                  else slotEls.current.delete(c)
-                }}
-                className={`pk-slot${sel.includes(c) ? ' sel' : ''}`}
-              >
-                {sel.includes(c) && <span className="pk-swap-badge">こうかん</span>}
-                <PressCard card={cards[c]} photo={photoOf(cards[c])} width={cardW} onTap={() => toggle(c)} />
-                <CardTag c={cards[c]} />
+                <button
+                  type="button"
+                  className="btn btn-big pk-stay"
+                  disabled={anim}
+                  onClick={() => {
+                    sfx.tap()
+                    onAct({ type: 'stay' })
+                  }}
+                >
+                  ✋ これで いく！
+                </button>
               </div>
-            ))}
+            ) : (
+              <p className="pk-wait">⏳ みんなが そろうのを まっているよ…</p>
+            )}
           </div>
-
-          {!done ? (
-            <div className="pk-actions">
-              {left > 0 ? (
-                <>
-                  <p className="pk-help">
-                    こうかん したい カードを タップ（あと {left}かい こうかん できる）。ながおしで 大きく 見られるよ
-                  </p>
-                  <button type="button" className="btn btn-big btn-primary" disabled={!sel.length || anim} onClick={doSwap}>
-                    🔄 {sel.length ? `${sel.length}まい こうかん する` : 'カードを えらんでね'}
-                  </button>
-                </>
-              ) : (
-                <p className="pk-help strong">こうかんは おしまい！ てふだを たしかめて「これで いく！」を おしてね</p>
-              )}
-              <button
-                type="button"
-                className="btn btn-big pk-stay"
-                disabled={anim}
-                onClick={() => {
-                  sfx.tap()
-                  onAct({ type: 'stay' })
-                }}
-              >
-                ✋ これで いく！
-              </button>
-            </div>
-          ) : (
-            <p className="pk-wait">⏳ みんなが そろうのを まっているよ…</p>
-          )}
         </>
       )}
 

@@ -12,6 +12,7 @@ import { addPoints } from '../lib/points'
 import { sfx } from '../lib/sound'
 import { deckCards, printedPhoto, type DeckChoice } from '../lib/cardGame/printed'
 import { DeckChip } from '../components/DeckPicker'
+import { isWide, tableW, useViewport } from '../lib/viewport'
 import {
   canMove,
   choose,
@@ -150,9 +151,13 @@ function Table({
   })
   const rects = useRef(new Map<number, DOMRect>())
   const [shake, setShake] = useState<number | null>(null)
-  const W = Math.min(420, window.innerWidth - 24)
-  const fieldW = Math.floor((W - 3 * 8) / 4)
-  const centerW = Math.min(118, Math.floor(W * 0.3))
+  const vp = useViewport()
+  const wide = isWide(vp)
+  const W = tableW(vp)
+  // よこむきの 大きい がめん：ひだりに あいて・まんなかに 台札・みぎに じぶん（2×2）
+  const wideW = Math.floor(Math.min((vp.h - 260) / 2 / 1.45, (Math.min(vp.w, 1040) - 120) / 6.2))
+  const fieldW = wide ? wideW : Math.floor((W - 3 * 8) / 4)
+  const centerW = wide ? Math.floor(wideW * 0.95) : Math.min(W >= 500 ? 128 : 118, Math.floor(W * 0.3))
   const opp = other(mySide)
 
   // カードが うごいたら、まえの ばしょ（なければ 山）から すべらせる。
@@ -277,10 +282,10 @@ function Table({
 
   const won = st.winner === mySide
   return (
-    <div className="sp-table" ref={rootRef}>
+    <div className={`sp-table${wide ? ' wide' : ''}`} ref={rootRef}>
       {notice && <p className="po-notice">{notice}</p>}
       {bar(opp)}
-      <div className="sp-row">{st.field[opp].map((c, i) => slotView(opp, c, i))}</div>
+      <div className="sp-row opp">{st.field[opp].map((c, i) => slotView(opp, c, i))}</div>
 
       <div className="sp-center">
         {[0, 1].map((i) => {
@@ -314,7 +319,7 @@ function Table({
 
       {meChoosing && <p className="sp-choose">ばに でている カードから 1まい えらんでね</p>}
       {st.phase === 'choose' && !meChoosing && <p className="sp-choose wait">あいてが えらぶのを まっているよ…</p>}
-      <div className="sp-row">{st.field[mySide].map((c, i) => slotView(mySide, c, i))}</div>
+      <div className="sp-row mine">{st.field[mySide].map((c, i) => slotView(mySide, c, i))}</div>
       {bar(mySide)}
 
       {st.phase === 'over' ? (

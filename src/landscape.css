@@ -1,0 +1,190 @@
+/* =========================================================
+   iPad など 大きい がめん・よこむき
+   （viewport.ts で タブレットは ぜんたいを 大きく うつしている）
+   ========================================================= */
+
+/* ホームの 絵の まわりを ぼかした 絵で うめる */
+.forest-home-bg {
+  position: fixed;
+  inset: -40px;
+  z-index: 0;
+  background: center / cover no-repeat;
+  filter: blur(22px) saturate(1.1) brightness(0.92);
+  pointer-events: none;
+}
+.forest-home {
+  z-index: 1;
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.25);
+}
+
+/* ---------- よこむきで 大きい がめん ---------- */
+@media (orientation: landscape) and (min-width: 900px) and (min-height: 560px) {
+  :root {
+    --app-w: 1040px;
+  }
+  .app {
+    max-width: var(--app-w);
+  }
+  .app-main {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  .tabbar {
+    max-width: var(--app-w);
+  }
+  .settings-fab,
+  .design-forest .settings-fab {
+    right: calc(50% - min(var(--app-w), 100vw) / 2 + 12px);
+  }
+  .points-fab,
+  .design-forest .points-fab {
+    right: calc(50% - min(var(--app-w), 100vw) / 2 + 12px + 44px + 8px);
+  }
+  .points-pop {
+    right: calc(50% - min(var(--app-w), 100vw) / 2 + 10px);
+  }
+
+  /* --- メニューは 2れつ --- */
+  .game-menu,
+  .design-forest .game-menu,
+  .design-forest .race-mode-menu {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 920px;
+    margin-inline: auto;
+  }
+  .play-menu {
+    padding-top: 52px;
+  }
+  .play-menu .game-card,
+  .design-forest .play-menu .game-card {
+    height: calc((100dvh - 52px - 64px - 2 * var(--menu-gap)) / 3);
+    min-height: 96px;
+  }
+  .play-menu .game-emoji {
+    font-size: 52px;
+  }
+  .play-menu .game-title {
+    font-size: 24px;
+  }
+  .play-menu .game-desc {
+    font-size: 14px;
+  }
+
+  /* --- ずかん --- */
+  .design-forest .zukan .zukan-count,
+  .design-forest .zukan .mokuji-title,
+  .design-forest .zukan .mokuji-head,
+  .design-forest .zukan .mokuji-empty {
+    max-width: 920px;
+  }
+  .mokuji-list,
+  .design-forest .zukan .mokuji-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-width: 920px;
+  }
+  .bug-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  /* --- ミッション --- */
+  .mission-cards,
+  .design-forest .mission .mission-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 920px;
+  }
+  .design-forest .mission .badge-section {
+    max-width: 920px;
+  }
+}
+
+/* ---------- 森の ホーム：よこむきでは 絵を 2つに わけて ならべる ----------
+   ひだり：タイトルの 絵（うえ 46%）／みぎ：ボタンの 絵（した 54%）
+   絵の 大きさ 708×1536。ひだり＝たかさ H の しかく、みぎ＝はば 0.854H */
+@media (orientation: landscape) and (min-aspect-ratio: 6/5) {
+  .forest-home {
+    --H: min(calc(100dvh - 16px), calc((100vw - 24px) / 1.854));
+    width: calc(var(--H) * 1.854);
+    height: var(--H);
+    max-height: none !important;
+    aspect-ratio: auto;
+    margin: 8px auto;
+    border-radius: 18px;
+  }
+  .forest-home-art {
+    display: none;
+  }
+  .forest-home::before,
+  .forest-home::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background-image: var(--art);
+    background-repeat: no-repeat;
+    background-size: 100% auto;
+  }
+  .forest-home::before {
+    left: 0;
+    width: 53.9%;
+    background-position: center top;
+  }
+  .forest-home::after {
+    left: 53.9%;
+    width: 46.1%;
+    background-position: center bottom;
+    box-shadow: inset 8px 0 14px -8px rgba(0, 0, 0, 0.35);
+  }
+  .forest-home > * {
+    z-index: 1;
+  }
+  .forest-home-hit {
+    width: 18.4%;
+    height: 25.4%;
+  }
+  .forest-home-hit.left-top,
+  .forest-home-hit.left-bottom {
+    left: 58.2%;
+  }
+  .forest-home-hit.right-top,
+  .forest-home-hit.right-bottom {
+    left: 77.5%;
+  }
+  .forest-home-hit.left-top,
+  .forest-home-hit.right-top {
+    top: 4.8%;
+  }
+  .forest-home-hit.left-bottom,
+  .forest-home-hit.right-bottom {
+    top: 32.8%;
+  }
+  .forest-home-gift {
+    left: 58.2%;
+    width: 37.7%;
+    top: 61.5%;
+    height: 12.2%;
+    font-size: calc(var(--H) * 0.045);
+  }
+  .forest-home-settings {
+    top: 3.3%;
+    right: 47.2%;
+    width: 5.4%;
+    height: 10.9%;
+    font-size: calc(var(--H) * 0.05);
+  }
+  .points-fab-home {
+    top: 3.3%;
+    right: 53.4%;
+    width: 5.4%;
+    height: 10.9%;
+  }
+}
+@media (orientation: landscape) and (min-aspect-ratio: 6/5) {
+  .forest-home {
+    margin: max(8px, calc((100dvh - var(--H)) / 2)) auto 8px;
+  }
+  .forest-home-bg {
+    background-position: center top;
+    filter: blur(30px) saturate(1.15) brightness(0.95);
+  }
+}

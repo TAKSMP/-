@@ -166,7 +166,10 @@ export default function App() {
       )}
 
       {designTheme === 'forest' && forestHomeOpen && (
-        <section className="forest-home" aria-label="ちょうむし ホーム">
+        <div className="forest-home-bg" style={{ backgroundImage: `url(${forestHome})` }} aria-hidden="true" />
+      )}
+      {designTheme === 'forest' && forestHomeOpen && (
+        <section className="forest-home" aria-label="ちょうむし ホーム" style={{ ['--art' as string]: `url(${forestHome})` }}>
           <img src={forestHome} alt="ちょうむし 森のホーム画面" className="forest-home-art" draggable={false} />
           <button className="forest-home-settings" aria-label="せってい" onClick={() => setSettingsOpen(true)}>⚙</button>
           <PointsButton variant="home" />

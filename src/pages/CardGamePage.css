@@ -1362,3 +1362,46 @@
 .page.play:has(.cg-stage) > .page-head {
   display: none;
 }
+
+/* ふつうは いままで どおり たてに ならぶ */
+.cb-after {
+  display: contents;
+}
+/* よこむきの 大きい がめん：あいて ｜ メッセージ・わざ ｜ じぶん */
+.cg-stage.wide {
+  display: grid;
+  grid-template-columns: auto minmax(260px, 1fr) auto;
+  grid-template-areas:
+    'fbench msg mbench'
+    'frow msg mrow'
+    'frow after mrow';
+  grid-template-rows: auto auto 1fr;
+  column-gap: 16px;
+  row-gap: 8px;
+  align-items: start;
+}
+.cg-stage.wide > .cg-bench.foe {
+  grid-area: fbench;
+}
+.cg-stage.wide > .cb-row.foe {
+  grid-area: frow;
+}
+.cg-stage.wide > .cg-bench.mine {
+  grid-area: mbench;
+}
+.cg-stage.wide > .cb-row.mine {
+  grid-area: mrow;
+}
+.cg-stage.wide > .cb-msg {
+  grid-area: msg;
+}
+.cg-stage.wide > .cb-after {
+  grid-area: after;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.cg-stage.wide .cg-command-list {
+  grid-template-columns: 1fr;
+}
