@@ -665,6 +665,64 @@
   }
 }
 
+/* ---------- ピラミッド：2まい えらんだら たしざん（ピラミッドと やまふだの あいだ） ---------- */
+.so-pair {
+  width: 100%;
+  min-height: 112px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 6px 0;
+}
+.so-pair-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 22px;
+  border-radius: 18px;
+  background: rgba(255, 253, 244, 0.97);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  border: 4px solid #f0a020;
+  white-space: nowrap;
+  animation: so-pair-in 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+.so-pair-box .so-calc-eq b.q {
+  color: #f0a020;
+}
+.so-pair-btns {
+  display: flex;
+  gap: 10px;
+}
+.so-pair-btns .btn {
+  min-width: 104px;
+  font-size: 17px;
+  padding: 8px 14px;
+}
+.so-pair-hint {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 14px;
+  font-weight: 800;
+}
+.so-pair-hint b {
+  font-size: 20px;
+  color: #ffe066;
+}
+@keyframes so-pair-in {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.so-table.pyr.wide .so-board > .so-bottom {
+  grid-row: 1 / span 3;
+}
+
 /* ---------- クロンダイク：ドラッグ ---------- */
 .so-card.drag {
   touch-action: none;

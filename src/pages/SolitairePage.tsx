@@ -232,6 +232,8 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const [won, setWon] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [pSel, setPSel] = useState<PSel | null>(null)
+  // ピラミッド：2まいめ（えらんだら「これにする／かえる」を まつ）
+  const [pPair, setPPair] = useState<PSel | null>(null)
   const [shake, setShake] = useState<string | null>(null)
   // クロンダイクの ドラッグ：おける ところ と ゆびの した
   const [drop, setDrop] = useState<{ cols: boolean[]; found: number | null } | null>(null)
@@ -249,7 +251,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const wide = isWide(vp)
   // よこむきの 大きい がめんでは たかさに あわせて カードを 大きく
   const maxW = wide
-    ? Math.floor(mode === 'golf' ? (vp.h - 190) / 2.45 / 1.4 : mode === 'pyr' ? (vp.h - 220) / 4.2 / 1.4 : (vp.h - 260) / 3.6 / 1.4)
+    ? Math.floor(mode === 'golf' ? (vp.h - 190) / 2.45 / 1.4 : mode === 'pyr' ? (vp.h - 300) / 4.2 / 1.4 : (vp.h - 260) / 3.6 / 1.4)
     : mode === 'pyr'
       ? 58
       : 62
@@ -271,6 +273,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     setWon(false)
     setMsg(null)
     setPSel(null)
+    setPPair(null)
     setMode(m)
   }
   function commit(next: SolState) {
@@ -285,6 +288,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     setSt(hist[hist.length - 1])
     setHist((h) => h.slice(0, -1))
     setPSel(null)
+    setPPair(null)
     setMsg(null)
   }
   function nope(key: string, text?: string) {
@@ -642,6 +646,8 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   }
 
   // ---------------- ピラミッド ----------------
+  const sameSel = (a: PSel | null, b: PSel) =>
+    !!a && a.kind === b.kind && (b.kind === 'w' || (a.kind === 'p' && a.k === b.k))
   function pyrTap(p: PyrState, s: PSel, key: string) {
     const id = pyrCardOf(p, s)
     if (id === undefined) return
@@ -650,6 +656,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     if (hp === p.solo) {
       sfx.hit()
       setPSel(null)
+      setPPair(null)
       commit(pyrRemove(p, [s]))
       showCalc(hp, undefined, true)
       return
@@ -659,27 +666,45 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       setPSel(s)
       return
     }
-    const same = pSel.kind === s.kind && (s.kind === 'w' || (pSel.kind === 'p' && pSel.k === s.k))
-    if (same) {
-      setPSel(null)
+    // えらんでいる カードを もういちど タップ → その カードだけ はずす
+    if (sameSel(pSel, s)) {
+      sfx.tap()
+      setPSel(pPair)
+      setPPair(null)
       return
     }
+    if (sameSel(pPair, s)) {
+      sfx.tap()
+      setPPair(null)
+      return
+    }
+    // 2まいめ（もう 2まい えらんでいたら 2まいめを とりかえる）。こたえあわせは「これにする」で
+    sfx.tap()
+    setPPair(s)
+  }
+  // 「これにする」：たして こたえあわせ
+  function pyrDecide(p: PyrState) {
+    if (!pSel || !pPair) return
     const a = pyrCardOf(p, pSel)
-    if (a === undefined) {
-      setPSel(s)
-      return
-    }
-    const sum = cards[a].hp + hp
+    const b = pyrCardOf(p, pPair)
+    setPSel(null)
+    setPPair(null)
+    if (a === undefined || b === undefined) return
+    const sum = cards[a].hp + cards[b].hp
     if (p.targets.includes(sum)) {
       sfx.hit()
-      setPSel(null)
-      commit(pyrRemove(p, [pSel, s]))
-      showCalc(cards[a].hp, hp, true)
+      commit(pyrRemove(p, [pSel, pPair]))
+      showCalc(cards[a].hp, cards[b].hp, true)
     } else {
-      nope(key)
-      setPSel(null)
-      showCalc(cards[a].hp, hp, false)
+      nope(pPair.kind === 'w' ? 'pw' : `p${pPair.k}`)
+      showCalc(cards[a].hp, cards[b].hp, false)
     }
+  }
+  // 「かえる」：えらびなおす
+  function pyrCancel() {
+    sfx.tap()
+    setPSel(null)
+    setPPair(null)
   }
   function pyrBoard(p: PyrState) {
     const gap = 4
@@ -687,11 +712,11 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     const width = PYR_ROWS * cw + (PYR_ROWS - 1) * gap
     const w = last(p.waste)
     const selId = pSel ? pyrCardOf(p, pSel) : undefined
+    const pairId = pPair ? pyrCardOf(p, pPair) : undefined
     return (
       <>
         <p className="so-rule">
           たいりょくを たして <b>{p.targets.join(' か ')}</b> なら とれる！ <b>{p.solo}</b> は 1まいで とれる
-          {selId !== undefined && <span className="so-sum">いま：{cards[selId].hp} ＋ ？</span>}
         </p>
         <div className="so-pyr" style={{ width, height: rowH * (PYR_ROWS - 1) + ch }}>
           {p.pyr.map((id, k) => {
@@ -701,7 +726,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             const i = k - pyrIndex(r, 0)
             const left = (width - ((r + 1) * cw + r * gap)) / 2 + i * (cw + gap)
             const free = pyrFree(p, k)
-            const sel = pSel?.kind === 'p' && pSel.k === k
+            const sel = (pSel?.kind === 'p' && pSel.k === k) || (pPair?.kind === 'p' && pPair.k === k)
             return (
               <SCard
                 key={id}
@@ -716,6 +741,33 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             )
           })}
         </div>
+        <div className={`so-pair${pairId !== undefined ? ' on' : ''}`}>
+          {selId !== undefined && pairId !== undefined ? (
+            <div className="so-pair-box" key={`${selId}-${pairId}`}>
+              <span className="so-calc-eq">
+                <b>{cards[selId].hp}</b> ＋ <b>{cards[pairId].hp}</b> ＝ <b className="q">？</b>
+              </span>
+              <div className="so-pair-btns">
+                <button className="btn btn-primary" onClick={() => pyrDecide(p)}>
+                  これにする
+                </button>
+                <button className="btn btn-ghost" onClick={pyrCancel}>
+                  かえる
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="so-pair-hint">
+              {selId !== undefined ? (
+                <>
+                  <b>{cards[selId].hp}</b> ＋ ？ … もう 1まい えらんでね
+                </>
+              ) : (
+                'カードを 2まい えらんでね'
+              )}
+            </p>
+          )}
+        </div>
         <div className="so-bottom">
           <Stock
             n={p.stock.length}
@@ -726,6 +778,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
               if (n === p) return nope('stock')
               sfx.tap()
               setPSel(null)
+              setPPair(null)
               commit(n)
             }}
           />
@@ -735,7 +788,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
                 id={w}
                 card={cards[w]}
                 photo={photoOf(w)}
-                cls={`big free ${pSel?.kind === 'w' ? 'sel' : ''} ${shake === 'pw' ? 'shake' : ''}`}
+                cls={`big free ${pSel?.kind === 'w' || pPair?.kind === 'w' ? 'sel' : ''} ${shake === 'pw' ? 'shake' : ''}`}
                 style={{ width: cw * 1.4, height: ch * 1.4 }}
                 onZoom={setZoom}
                 onTap={() => pyrTap(p, { kind: 'w' }, 'pw')}
