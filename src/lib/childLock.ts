@@ -78,7 +78,7 @@ export const LOCK_TREE: { label: string; groups: LockGroup[] }[] = [
           { key: 'battleOld', label: 'まえのばん' },
         ],
       },
-      { label: 'カードゲーム', leaves: [{ key: 'cardGame', label: 'カードバトル' }, { key: 'pageOne', label: 'ページワン' }, { key: 'poker', label: 'ポーカー' }, { key: 'speed', label: 'スピード' }] },
+      { label: 'カードゲーム', leaves: [{ key: 'cardGame', label: 'カードバトル' }, { key: 'pageOne', label: 'ページワン' }, { key: 'poker', label: 'ポーカー' }, { key: 'speed', label: 'スピード' }, { key: 'solitaire', label: 'ソリティア' }] },
       { label: 'レース', leaves: [{ key: 'race', label: 'こうえんレース' }, { key: 'raceOld', label: 'まえのばん' }] },
       { label: 'ショップ', leaves: [{ key: 'shop', label: 'ちょうむしショップ' }] },
     ],

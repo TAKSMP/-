@@ -1,0 +1,352 @@
+.page.play:has(.so-table) > .page-head {
+  display: none;
+}
+.so-table {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.so-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.so-table .so-btn {
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  font-size: 12px;
+  min-height: 0;
+  min-width: 0;
+  width: auto;
+  white-space: nowrap;
+}
+.so-btn:disabled {
+  opacity: 0.4;
+}
+.so-title {
+  flex: 1;
+  text-align: center;
+  font-weight: 900;
+  color: #4a3a2a;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.so-board {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  background: linear-gradient(170deg, #3f8a4f, #2f7040);
+  border-radius: 18px;
+  padding: 12px 8px 14px;
+  box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.08);
+  min-height: 420px;
+}
+
+/* ---------- カード ---------- */
+.so-card {
+  position: absolute;
+  left: 0;
+  box-sizing: border-box;
+  border-radius: 6px;
+  background: #fffdf6;
+  border: 2px solid var(--oc, #999);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.so-waste .so-card,
+.so-slot2 .so-card,
+.so-found .so-card {
+  top: 0;
+}
+.so-card.down {
+  border-color: #f6efe0;
+  background: #fff;
+}
+.so-back {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.18) 0 4px, transparent 4px 8px),
+    linear-gradient(160deg, #6fae4f, #3f7d39);
+}
+.so-head {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--oc, #999);
+  color: #fff;
+  line-height: 1.05;
+  padding: 1px 0 2px;
+}
+.so-head i {
+  font-style: normal;
+  font-size: 8px;
+  font-weight: 800;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: clip;
+  letter-spacing: -0.3px;
+}
+.so-head b {
+  font-size: 14px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+.so-card.big .so-head i {
+  font-size: 10px;
+}
+.so-card.big .so-head b {
+  font-size: 19px;
+}
+.so-photo {
+  flex: 1;
+  background: #eef3e6 center / cover no-repeat;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.so-photo em {
+  font-style: normal;
+  font-size: 8px;
+  color: #6d5c4a;
+  text-align: center;
+  padding: 2px;
+  line-height: 1.1;
+}
+.so-card.ok {
+  box-shadow: 0 0 0 3px #ffe066, 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.so-card.sel {
+  box-shadow: 0 0 0 3px #ff7a3d, 0 4px 10px rgba(0, 0, 0, 0.4);
+  transform: translateY(-4px);
+}
+.so-card.covered {
+  filter: brightness(0.82);
+}
+.so-card.shake {
+  animation: so-shake 0.32s;
+}
+@keyframes so-shake {
+  20%,
+  60% {
+    translate: -4px 0;
+  }
+  40%,
+  80% {
+    translate: 4px 0;
+  }
+}
+
+/* ---------- ならび ---------- */
+.so-cols {
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+  width: 100%;
+}
+.so-cols.klon {
+  align-items: flex-start;
+}
+.so-col {
+  position: relative;
+  flex: 0 0 auto;
+}
+.so-slot,
+.so-slot2,
+.so-found {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  border-radius: 6px;
+  border: 2px dashed rgba(255, 255, 255, 0.35);
+}
+.so-slot2 {
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.so-found {
+  border: 2px solid color-mix(in srgb, var(--oc) 70%, white);
+  background: rgba(255, 255, 255, 0.08);
+}
+.so-found-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 900;
+  color: #fff;
+  text-align: center;
+  opacity: 0.85;
+}
+.so-top {
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+  width: 100%;
+}
+.so-stock {
+  position: relative;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 2px solid #f6efe0;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.so-stock.empty {
+  background: rgba(255, 255, 255, 0.12);
+  border: 2px dashed rgba(255, 255, 255, 0.45);
+}
+.so-stock small {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  background: #c0582c;
+  color: #fff;
+  font-weight: 900;
+  font-size: 11px;
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+.so-again {
+  font-size: 20px;
+}
+.so-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+}
+.so-waste {
+  position: relative;
+  border-radius: 8px;
+  border: 2px dashed rgba(255, 255, 255, 0.3);
+  box-sizing: border-box;
+}
+.so-count {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: #fff;
+  font-weight: 800;
+  font-size: 12px;
+}
+.so-count.center {
+  flex-direction: row;
+  gap: 4px;
+  align-items: baseline;
+}
+.so-count b {
+  font-size: 26px;
+  line-height: 1.1;
+}
+.so-count.center b {
+  font-size: 18px;
+}
+.so-count small {
+  font-size: 10px;
+  opacity: 0.85;
+}
+.so-auto {
+  position: sticky;
+  bottom: 8px;
+}
+.so-pyr {
+  position: relative;
+}
+.so-rule {
+  margin: 0;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+  line-height: 1.5;
+}
+.so-rule b {
+  font-size: 15px;
+  color: #ffe066;
+}
+.so-sum {
+  display: block;
+  color: #ffd2b8;
+}
+
+/* ---------- おしらせ ---------- */
+.so-msg {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: #b0632b;
+}
+.so-stuck {
+  text-align: center;
+  background: #fff6e0;
+  border-radius: 14px;
+  padding: 10px;
+}
+.so-stuck p {
+  margin: 0 0 8px;
+  font-weight: 800;
+  color: #6d4c2a;
+}
+.so-stuck div {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+.so-win-in {
+  text-align: center;
+}
+.so-win-emoji {
+  font-size: 54px;
+  animation: so-pop 0.5s;
+}
+@keyframes so-pop {
+  0% {
+    transform: scale(0.3);
+  }
+  70% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.so-win-btns {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 10px;
+}
+.so-help ul {
+  padding-left: 1.2em;
+  margin: 8px 0;
+  line-height: 1.7;
+  font-size: 14px;
+}
+.so-help-note {
+  font-size: 12px;
+  color: #7a6852;
+}

@@ -16,6 +16,7 @@ import { NetBattlePage } from './NetBattlePage'
 import { CardGamePage } from './CardGamePage'
 import { PokerPage } from './PokerPage'
 import { SpeedPage } from './SpeedPage'
+import { SolitairePage } from './SolitairePage'
 import { PageOnePage } from './PageOnePage'
 import { sfx } from '../lib/sound'
 import { guardLock } from '../lib/childLock'
@@ -30,7 +31,7 @@ interface Props {
 // 画面（Game）→ チャイルドロックの 項目キー（メニューは null）
 const LOCK_KEY: Partial<Record<string, string>> = {
   quiz: 'quiz', battleQuiz: 'battleQuiz', kentei: 'kentei', shop: 'shop', story: 'story', dojo: 'dojo', dojoAdult: 'dojoAdult', dojoChouchou: 'dojoChouchou',
-  battle: 'battle', battleOld: 'battleOld', net: 'net', race: 'race', raceOld: 'raceOld', cardGame: 'cardGame', pageOne: 'pageOne', poker: 'poker', speed: 'speed',
+  battle: 'battle', battleOld: 'battleOld', net: 'net', race: 'race', raceOld: 'raceOld', cardGame: 'cardGame', pageOne: 'pageOne', poker: 'poker', speed: 'speed', solitaire: 'solitaire',
 }
 
 // ゲーム → クイズ／ストーリー（ストーリーモード／わざ道場）／バトル／レース。
@@ -57,6 +58,7 @@ type Game =
   | 'cardGame'
   | 'poker'
   | 'speed'
+  | 'solitaire'
   | 'pageOne'
 
 // 「ゲーム」ページ。クイズ・ストーリー・バトル・レースを えらべる。
@@ -69,7 +71,7 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
     // ロック中の ゲームは ひらけない（「また あそぼうね」を だす）
     if (g && !guardLock(LOCK_KEY[g])) return
     sfx.tap()
-    if (g === 'cardGame' || g === 'pageOne' || g === 'poker' || g === 'speed') setDeck(null)
+    if (g === 'cardGame' || g === 'pageOne' || g === 'poker' || g === 'speed' || g === 'solitaire') setDeck(null)
     setGame(g)
   }
   // カードを えらぶ がめん（カードゲームを えらんだ あと）
@@ -323,6 +325,11 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
           <span className="game-title">ちょうむしスピード</span>
           <span className="game-desc">はやい ものがち！「スピー…ド！」で おなじ 目・たいりょくを どんどん だそう</span>
         </button>
+        <button className="game-card story" onClick={() => go('solitaire')}>
+          <span className="game-emoji">🂡</span>
+          <span className="game-title">ちょうむしソリティア</span>
+          <span className="game-desc">ひとりで じっくり！ ゴルフ・クロンダイク・ピラミッドの 3つ</span>
+        </button>
       </div>,
     )
   }
@@ -331,6 +338,12 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
   if (game === 'cardGame') {
     return withDeck('⚔️ ちょうむしカードバトル', 'デッキ 4まいで たいせん！', 4, (d) => (
       <CardGamePage key={d} bugs={bugs} deck={d} onChangeDeck={changeDeck} />
+    ))
+  }
+
+  if (game === 'solitaire') {
+    return withDeck('🂡 ちょうむしソリティア', 'ひとりで あそぶ カードゲーム', 4, (d) => (
+      <SolitairePage key={d} bugs={bugs} deck={d} onChangeDeck={changeDeck} />
     ))
   }
 
