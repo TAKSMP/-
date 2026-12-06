@@ -225,6 +225,14 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const [msg, setMsg] = useState<string | null>(null)
   const [pSel, setPSel] = useState<PSel | null>(null)
   const [shake, setShake] = useState<string | null>(null)
+  // ピラミッド：たした けいさんを 見せる（あっていても まちがっていても）
+  const [calc, setCalc] = useState<{ n: number; a: number; b?: number; sum: number; ok: boolean } | null>(null)
+  const calcTimer = useRef<number | undefined>(undefined)
+  function showCalc(a: number, b: number | undefined, ok: boolean) {
+    window.clearTimeout(calcTimer.current)
+    setCalc((c) => ({ n: (c?.n ?? 0) + 1, a, b, sum: a + (b ?? 0), ok }))
+    calcTimer.current = window.setTimeout(() => setCalc(null), ok ? 1600 : 2200)
+  }
   const boardRef = useRef<HTMLDivElement>(null)
   const vp = useViewport()
   const wide = isWide(vp)
@@ -527,7 +535,9 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     if (hp === p.solo) {
       sfx.hit()
       setPSel(null)
-      return commit(pyrRemove(p, [s]))
+      commit(pyrRemove(p, [s]))
+      showCalc(hp, undefined, true)
+      return
     }
     if (!pSel) {
       sfx.tap()
@@ -549,9 +559,11 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       sfx.hit()
       setPSel(null)
       commit(pyrRemove(p, [pSel, s]))
+      showCalc(cards[a].hp, hp, true)
     } else {
-      nope(key, `${cards[a].hp} ＋ ${hp} ＝ ${sum}。ざんねん！`)
+      nope(key)
       setPSel(null)
+      showCalc(cards[a].hp, hp, false)
     }
   }
   function pyrBoard(p: PyrState) {
@@ -648,6 +660,24 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         </button>
       </div>
       <div className="so-board" ref={boardRef}>
+        {calc && mode === 'pyr' && st.mode === 'pyr' && (
+          <div key={calc.n} className={`so-calc ${calc.ok ? 'ok' : 'ng'}`} onClick={() => setCalc(null)}>
+            <span className="so-calc-eq">
+              {calc.b === undefined ? (
+                <>
+                  <b>{calc.a}</b> は 1まいで とれる
+                </>
+              ) : (
+                <>
+                  <b>{calc.a}</b> ＋ <b>{calc.b}</b> ＝ <b className="sum">{calc.sum}</b>
+                </>
+              )}
+            </span>
+            <span className="so-calc-res">
+              {calc.ok ? '⭕ せいかい！ とれた！' : `✖ ${st.targets.join(' か ')} に ならないよ`}
+            </span>
+          </div>
+        )}
         {board}
       </div>
       {msg && <p className="so-msg">{msg}</p>}

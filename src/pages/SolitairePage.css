@@ -607,3 +607,60 @@
 .so-card.big .so-head b {
   font-size: max(19px, calc(var(--cw, 50px) * 0.36));
 }
+
+/* ピラミッド：たした けいさん */
+.so-calc {
+  position: absolute;
+  pointer-events: auto;
+  left: 50%;
+  top: 6px;
+  z-index: 50;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 22px;
+  border-radius: 18px;
+  background: rgba(255, 253, 244, 0.97);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  border: 4px solid #4caf50;
+  white-space: nowrap;
+  animation: so-calc-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+  cursor: pointer;
+}
+.so-calc.ng {
+  border-color: #e0613a;
+}
+.so-calc-eq {
+  font-size: 22px;
+  font-weight: 900;
+  color: #3d2f22;
+}
+.so-calc-eq b {
+  font-size: 32px;
+}
+.so-calc-eq b.sum {
+  color: #2e8b3a;
+}
+.so-calc.ng .so-calc-eq b.sum {
+  color: #d2462a;
+}
+.so-calc-res {
+  font-size: 16px;
+  font-weight: 900;
+  color: #2e8b3a;
+}
+.so-calc.ng .so-calc-res {
+  color: #d2462a;
+}
+@keyframes so-calc-in {
+  from {
+    transform: translateX(-50%) scale(0.5);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(-50%) scale(1);
+    opacity: 1;
+  }
+}
