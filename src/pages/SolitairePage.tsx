@@ -417,19 +417,18 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
               {!col.length && <span className="so-slot" style={{ width: cw, height: ch }} />}
               {col.map((id, r) => {
                 const end = r === col.length - 1
-                const ok = end && golfCanTake(g, cards, ci)
                 return (
                   <SCard
                     key={id}
                     id={id}
                     card={cards[id]}
                     photo={photoOf(id)}
-                    cls={`${ok ? 'ok' : ''} ${shake === `g${ci}` && end ? 'shake' : ''}`}
+                    cls={shake === `g${ci}` && end ? 'shake' : ''}
                     style={{ width: cw, height: ch, top: r * off }}
                     onZoom={setZoom}
                     onTap={() => {
                       if (!end) return
-                      if (ok) {
+                      if (golfCanTake(g, cards, ci)) {
                         sfx.tap()
                         commit(golfTake(g, ci))
                       } else nope(`g${ci}`, '目 か たいりょくが おなじ カードだけ とれるよ')
@@ -635,7 +634,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
                     card={cards[x.id]}
                     photo={photoOf(x.id)}
                     down={!x.up}
-                    cls={`${x.up ? 'drag' : ''} ${x.up && r === col.length - 1 && klonFoundOk(k, cards, x.id) ? 'ok' : ''}`}
+                    cls={x.up ? 'drag' : ''}
                     style={{ width: cw, height: ch, top: tops[r] }}
                     onZoom={setZoom}
                     onDrag={
