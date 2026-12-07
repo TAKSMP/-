@@ -693,6 +693,13 @@
 .so-pair-box.ok {
   border-color: #4caf50;
 }
+.so-pair-box.ng {
+  border-color: #e0613a;
+}
+.so-pair-box.ng .so-calc-eq b.sum,
+.so-pair-box.ng .so-pair-ok {
+  color: #d2462a;
+}
 .so-pair-ok {
   font-size: 22px;
   font-weight: 900;

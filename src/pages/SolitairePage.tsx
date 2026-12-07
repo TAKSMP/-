@@ -235,7 +235,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   // ピラミッド：2まいめ（えらんだら「これにする／かえる」を まつ）
   const [pPair, setPPair] = useState<PSel | null>(null)
   // ピラミッド：せいかいした たしざん（したの らんに こたえを 見せる）
-  const [pDone, setPDone] = useState<{ n: number; a: number; b: number; sum: number } | null>(null)
+  const [pDone, setPDone] = useState<{ n: number; a: number; b: number; sum: number; ok: boolean } | null>(null)
   const pDoneTimer = useRef<number | undefined>(undefined)
   const [shake, setShake] = useState<string | null>(null)
   // クロンダイクの ドラッグ：おける ところ と ゆびの した
@@ -699,14 +699,18 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       sfx.hit()
       commit(pyrRemove(p, [pSel, pPair]))
       // せいかいは うえの ポップアップではなく、したの らんの「？」に こたえを いれる
-      setCalc(null)
-      window.clearTimeout(pDoneTimer.current)
-      setPDone((d) => ({ n: (d?.n ?? 0) + 1, a: cards[a].hp, b: cards[b].hp, sum }))
-      pDoneTimer.current = window.setTimeout(() => setPDone(null), 1600)
+      showPair(cards[a].hp, cards[b].hp, true)
     } else {
+      // まちがいも うえの ポップアップではなく、したの らんに「ちがうよ」
       nope(pPair.kind === 'w' ? 'pw' : `p${pPair.k}`)
-      showCalc(cards[a].hp, cards[b].hp, false)
+      showPair(cards[a].hp, cards[b].hp, false)
     }
+  }
+  function showPair(a: number, b: number, ok: boolean) {
+    setCalc(null)
+    window.clearTimeout(pDoneTimer.current)
+    setPDone((d) => ({ n: (d?.n ?? 0) + 1, a, b, sum: a + b, ok }))
+    pDoneTimer.current = window.setTimeout(() => setPDone(null), ok ? 1600 : 2000)
   }
   // 「かえる」：えらびなおす
   function pyrCancel() {
@@ -751,11 +755,11 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         </div>
         <div className="so-pair">
           {pDone && pairId === undefined ? (
-            <div className="so-pair-box ok" key={`done${pDone.n}`}>
+            <div className={`so-pair-box ${pDone.ok ? 'ok' : 'ng'}`} key={`done${pDone.n}`}>
               <span className="so-calc-eq">
                 <b>{pDone.a}</b> ＋ <b>{pDone.b}</b> ＝ <b className="sum">{pDone.sum}</b>
               </span>
-              <span className="so-pair-ok">⭕ せいかい！</span>
+              <span className="so-pair-ok">{pDone.ok ? '⭕ せいかい！' : '❌ ちがうよ'}</span>
             </div>
           ) : selId !== undefined && pairId !== undefined ? (
             <div className="so-pair-box" key={`${selId}-${pairId}`}>
