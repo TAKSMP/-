@@ -14,6 +14,7 @@ import { mainPhoto } from '../lib/storage'
 import { sfx } from '../lib/sound'
 import { addPoints } from '../lib/points'
 import { CardPointsReward } from '../components/CardPointsReward'
+import { CherryHint } from '../components/CherryHint'
 import { orderColor } from './PageOnePage'
 import {
   DEAL_SIZE,
@@ -237,6 +238,8 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   // ピラミッド：せいかいした たしざん（したの らんに こたえを 見せる）
   const [pDone, setPDone] = useState<{ n: number; a: number; b: number; sum: number; ok: boolean } | null>(null)
   const pDoneTimer = useRef<number | undefined>(undefined)
+  // ピラミッド：ヒント（さくらんぼけいさん）を ひらいている 2まいの くみ
+  const [hintFor, setHintFor] = useState<string | null>(null)
   const [shake, setShake] = useState<string | null>(null)
   // クロンダイクの ドラッグ：おける ところ と ゆびの した
   const [drop, setDrop] = useState<{ cols: boolean[]; found: number | null } | null>(null)
@@ -773,7 +776,18 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
                 <button className="btn btn-ghost" onClick={pyrCancel}>
                   かえる
                 </button>
+                <button
+                  className={`btn so-hint-btn${hintFor === `${selId}-${pairId}` ? ' on' : ''}`}
+                  onClick={() => {
+                    sfx.tap()
+                    const k = `${selId}-${pairId}`
+                    setHintFor((h) => (h === k ? null : k))
+                  }}
+                >
+                  💡ヒント
+                </button>
               </div>
+              {hintFor === `${selId}-${pairId}` && <CherryHint a={cards[selId].hp} b={cards[pairId].hp} />}
             </div>
           ) : (
             <p className="so-pair-hint">

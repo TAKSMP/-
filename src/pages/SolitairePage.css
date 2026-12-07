@@ -711,9 +711,40 @@
   gap: 10px;
 }
 .so-pair-btns .btn {
-  min-width: 104px;
-  font-size: 17px;
-  padding: 8px 14px;
+  min-width: 92px;
+  font-size: 16px;
+  padding: 8px 12px;
+}
+@media (max-width: 430px) {
+  .so-pair-box {
+    padding: 10px 12px;
+    max-width: calc(100% - 8px);
+  }
+  .so-pair-btns {
+    gap: 6px;
+  }
+  .so-pair-btns .btn {
+    min-width: 0;
+    font-size: 15px;
+    padding: 8px 10px;
+  }
+}
+.so-pair-btns .btn.so-hint-btn {
+  min-width: 0;
+  background: #fff4c2;
+  color: #8a6500;
+  border: 2px solid #f0c040;
+}
+.so-pair-btns .btn.so-hint-btn.on {
+  background: #f0c040;
+  color: #fff;
+}
+.so-cherry {
+  width: min(84vw, 330px);
+  height: auto;
+  display: block;
+  margin-top: 4px;
+  animation: so-pair-in 0.25s ease;
 }
 .so-pair-hint {
   margin: 0;
