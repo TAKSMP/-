@@ -15,6 +15,7 @@ import { sfx } from '../lib/sound'
 import { addPoints } from '../lib/points'
 import { CardPointsReward } from '../components/CardPointsReward'
 import { CherryHint } from '../components/CherryHint'
+import { addTime, fmtTime, RANK_MAX, type TimeRecord } from '../lib/solitaireTimes'
 import { orderColor } from './PageOnePage'
 import {
   DEAL_SIZE,
@@ -231,6 +232,15 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const [help, setHelp] = useState(false)
   const [rules, setRules] = useState<Mode | null>(null)
   const [won, setWon] = useState(false)
+  // タイムアタック：はじめた じこく・いまの けいか・クリアの けっか
+  const [startAt, setStartAt] = useState(0)
+  const [now, setNow] = useState(0)
+  const [result, setResult] = useState<{ ms: number; rank: number; rec: TimeRecord; list: TimeRecord[] } | null>(null)
+  useEffect(() => {
+    if (!mode || won || !startAt) return
+    const t = window.setInterval(() => setNow(Date.now()), 100)
+    return () => window.clearInterval(t)
+  }, [mode, won, startAt])
   const [msg, setMsg] = useState<string | null>(null)
   const [pSel, setPSel] = useState<PSel | null>(null)
   // ピラミッド：2まいめ（えらんだら「これにする／かえる」を まつ）
@@ -277,6 +287,9 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     setSt(m === 'golf' ? dealGolf(cs.length) : m === 'klon' ? dealKlon(cs.length) : dealPyr(cs))
     setHist([])
     setWon(false)
+    setResult(null)
+    setStartAt(Date.now())
+    setNow(Date.now())
     setMsg(null)
     setPSel(null)
     setPPair(null)
@@ -310,9 +323,13 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     const done = st.mode === 'golf' ? golfLeft(st) === 0 : st.mode === 'klon' ? klonDone(st) : pyrLeft(st) === 0
     if (done) {
       setWon(true)
+      const ms = Math.max(1, Date.now() - startAt)
+      setNow(startAt + ms)
+      setResult({ ms, ...addTime(mode, ms) })
       addPoints(MODES.find((x) => x.id === mode)?.points ?? 5)
       window.setTimeout(() => sfx.win(), 250)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [st, won, mode])
 
   // クロンダイク：ぜんぶ おもてで やまふだも なければ じどうで あげる
@@ -859,6 +876,9 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         <button className="btn btn-ghost so-btn" onClick={undo} disabled={!hist.length || won}>
           ↩もどす
         </button>
+        <span className={`so-timer${won ? ' done' : ''}`} aria-label="タイム">
+          ⏱{fmtTime(result ? result.ms : Math.max(0, now - startAt))}
+        </span>
       </div>
       <div className="so-board" ref={boardRef}>
         {calc && mode === 'pyr' && st.mode === 'pyr' && (
@@ -900,6 +920,31 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           <div className="modal so-win-in">
             <div className="so-win-emoji">🎉</div>
             <h3>クリア！</h3>
+            {result && (
+              <div className="so-time">
+                <div className="so-time-main">
+                  ⏱ タイム <b>{fmtTime(result.ms)}</b>
+                </div>
+                <div className={`so-time-rank${result.rank === 0 ? ' best' : ''}`}>
+                  {result.rank === 0
+                    ? '🏆 しんきろく！'
+                    : result.rank > 0
+                      ? `${result.rank + 1}い に はいったよ！`
+                      : `ランキング（${RANK_MAX}い まで）には はいれなかった…`}
+                </div>
+                <ol className="so-rank">
+                  {result.list.map((r, i) => (
+                    <li key={`${r.at}-${i}`} className={r === result.rec ? 'me' : ''}>
+                      <span className="so-rank-no">{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}`}</span>
+                      <span className="so-rank-t">{fmtTime(r.ms)}</span>
+                      <span className="so-rank-d">
+                        {new Date(r.at).getMonth() + 1}/{new Date(r.at).getDate()}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
             <CardPointsReward basePoints={meta.points}>
               <div className="so-win-btns">
                 <button className="btn btn-primary" onClick={() => start(mode)}>

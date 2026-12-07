@@ -23,6 +23,82 @@
   width: auto;
   white-space: nowrap;
 }
+.so-timer {
+  flex: 0 0 auto;
+  font-weight: 900;
+  font-size: 14px;
+  color: #fff;
+  background: #3d6b3a;
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.so-timer.done {
+  background: #e0662b;
+}
+.so-time {
+  margin: 4px 0 12px;
+}
+.so-time-main {
+  font-weight: 900;
+  color: #4a3a2a;
+  font-size: 16px;
+}
+.so-time-main b {
+  font-size: 30px;
+  color: #e0662b;
+  font-variant-numeric: tabular-nums;
+}
+.so-time-rank {
+  font-weight: 900;
+  color: #5a7a4a;
+  margin: 2px 0 8px;
+}
+.so-time-rank.best {
+  color: #ff3b30;
+  font-size: 20px;
+  animation: so-pop 0.5s;
+}
+.so-rank {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  max-width: 260px;
+  text-align: left;
+  background: #fff;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+}
+.so-rank li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px;
+  font-weight: 800;
+  color: #4a3a2a;
+  border-top: 1px solid #f0e8d8;
+}
+.so-rank li:first-child {
+  border-top: none;
+}
+.so-rank li.me {
+  background: #fff1a8;
+}
+.so-rank-no {
+  width: 26px;
+  text-align: center;
+}
+.so-rank-t {
+  flex: 1;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.so-rank-d {
+  font-size: 12px;
+  color: #9a8a74;
+}
 .so-btn:disabled {
   opacity: 0.4;
 }
