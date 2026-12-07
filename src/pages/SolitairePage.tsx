@@ -251,9 +251,6 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   // ピラミッド：ヒント（さくらんぼけいさん）を ひらいている 2まいの くみ
   const [hintFor, setHintFor] = useState<string | null>(null)
   const [shake, setShake] = useState<string | null>(null)
-  // クロンダイクの ドラッグ：おける ところ と ゆびの した
-  const [drop, setDrop] = useState<{ cols: boolean[]; found: number | null } | null>(null)
-  const [over, setOver] = useState<string | null>(null)
   // ピラミッド：たした けいさんを 見せる（あっていても まちがっていても）
   const [calc, setCalc] = useState<{ n: number; a: number; b?: number; sum: number; ok: boolean } | null>(null)
   const calcTimer = useRef<number | undefined>(undefined)
@@ -511,11 +508,9 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         if (Math.hypot(dx, dy) < 6) return
         moving = true
         window.clearTimeout(longTimer)
-        setDrop({ cols: okCols, found: okFound })
         els.forEach((el) => el.classList.add('dragging'))
       }
       els.forEach((el) => (el.style.transform = `translate(${dx}px, ${dy}px)`))
-      setOver(hit(ev.clientX, ev.clientY))
     }
     const finish = () => {
       window.clearTimeout(longTimer)
@@ -538,8 +533,6 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         el.style.transform = ''
         el.classList.remove('dragging')
       })
-      setDrop(null)
-      setOver(null)
       if (next) {
         sfx.tap()
         commit(next)
@@ -592,7 +585,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
               <div
                 key={fi}
                 data-found={fi}
-                className={`so-found${drop?.found === fi ? ' can' : ''}${over === `f${fi}` ? ' over' : ''}`}
+                className="so-found"
                 style={{ width: cw, height: ch, ['--oc' as string]: fi < 4 ? orderColor(g) : '#9a8a78' }}
               >
                 <span className="so-found-label">{fi < 4 ? shortOrder(g) : 'そのほか'}</span>
@@ -623,7 +616,7 @@ export function SolitairePage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
               <div
                 key={ci}
                 data-col={ci}
-                className={`so-col${drop?.cols[ci] ? ' can' : ''}${over === `c${ci}` ? ' over' : ''}`}
+                className="so-col"
                 style={{ width: cw, height: (tops[tops.length - 1] ?? 0) + ch }}
               >
                 {!col.length && <span className="so-slot" style={{ width: cw, height: ch }} />}
