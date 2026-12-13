@@ -49,6 +49,40 @@ import {
 } from '../lib/sugoroku/game'
 import { BATTLE_KINDS, BattleOverlay, type Fighter } from './SugorokuBattle'
 import './SugorokuBattle.css'
+import {
+  createSGRoom,
+  joinSGRoom,
+  leaveSGRoom,
+  packView,
+  sendSGAct,
+  setSGOptions,
+  sgMembers,
+  sgUid,
+  SG_MAX,
+  startSGRoom,
+  unpackView,
+  watchSGRoom,
+  writeSGView,
+  type SGRoom,
+} from '../lib/sugoroku/net'
+import { compressImage } from '../lib/image'
+import { normalizeRoomCode, ROOM_CODE_MIN } from '../lib/roomWords'
+import { RoomWordCard, RoomWordInput } from '../components/RoomWord'
+const NAME_KEY = 'chomushi.netbattle.name'
+function loadStr(key: string, fb: string): string {
+  try {
+    return localStorage.getItem(key) ?? fb
+  } catch {
+    return fb
+  }
+}
+function saveStr(key: string, v: string) {
+  try {
+    localStorage.setItem(key, v)
+  } catch {
+    // むし
+  }
+}
 import './SugorokuPage.css'
 
 interface Props {
@@ -107,6 +141,7 @@ interface Player {
   done: boolean
   place: number
   lap: number // いま なんしゅうめ（0から）
+  uid?: string // つうしんの 人
 }
 interface Game {
   players: Player[]
@@ -128,6 +163,31 @@ type Prompt =
   | { kind: 'quiz'; quiz: Quiz; title: string; cpu?: boolean }
   | { kind: 'give'; to: string }
   | { kind: 'msg'; type?: SqType; title: string; text: string; card?: Card; tone?: 'good' | 'bad'; big?: boolean }
+// to：こたえる 人（'local'＝この きかい。なし＝だれも こたえない）、n：ばんごう
+type Shown = Prompt & { to?: string; n?: number }
+interface NetInfo {
+  code: string
+  uid: string
+  host: boolean
+}
+interface View {
+  g: Game
+  prompt: Shown | null
+  die: { n: number; rolling: boolean; who?: string; vs?: { a: number; b: number } }
+  focus: number | null
+  battle: { to: string; n: number; me: Fighter; foe: Fighter } | null
+  results: { p: Player; total: number; lines: ScoreLine[] }[] | null
+  phase: 'play' | 'result'
+}
+const DEFAULT_ANSWER: Record<string, string | number> = {
+  roll: 'roll',
+  branch: 'water',
+  catch: 'dice',
+  quiz: 0,
+  give: 0,
+  msg: 'ok',
+  battle: 0,
+}
 
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 class Abort extends Error {}
@@ -249,7 +309,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     for (const b of bugs) m.set(b.id, mainPhoto(b))
     return m
   }, [bugs])
-  const photoOf = (c: Card) => printedPhoto(c) ?? photoByBug.get(c.bugId)
+  const photoOf = (c: Card) => printedPhoto(c) ?? netPhotos.get(c.bugId) ?? photoByBug.get(c.bugId)
   const vp = useViewport()
   const wide = isWide(vp)
 
@@ -263,8 +323,17 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const bump = () => setTick((t) => t + 1)
   const G = useRef<Game | null>(null)
   const loop = useRef<Promise<void> | null>(null)
-  const [prompt, setPrompt] = useState<Prompt | null>(null)
+  const [prompt, setPrompt] = useState<Shown | null>(null)
   const resolver = useRef<{ res: (v: string | number) => void; rej: (e: Error) => void } | null>(null)
+  // つうしん
+  const [mode, setMode] = useState<'solo' | 'net'>('solo')
+  const [net, setNet] = useState<NetInfo | null>(null)
+  const netRef = useRef<NetInfo | null>(null)
+  netRef.current = net
+  const askN = useRef(0)
+  const pending = useRef(new Map<string, { kind: string; res: (v: string | number) => void; rej: (e: Error) => void }>())
+  const [answered, setAnswered] = useState(-1)
+  const [netBattle, setNetBattle] = useState<View['battle']>(null)
   const [die, setDie] = useState<{ n: number; rolling: boolean; who?: string; vs?: { a: number; b: number } }>({ n: 1, rolling: false })
   const [focus, setFocus] = useState<number | null>(null)
   const [zoom, setZoom] = useState(true)
@@ -280,7 +349,10 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     resolver.current = null
     battleRes.current?.rej(new Abort())
     battleRes.current = null
+    for (const v of pending.current.values()) v.rej(new Abort())
+    pending.current.clear()
     setBattle(null)
+    setNetBattle(null)
   }
   useEffect(() => () => abort(), [])
   // まつ（とちゅうで やめたら そこで おわる）
@@ -292,13 +364,40 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   useEffect(() => setCands(shuffle(deck).slice(0, 6)), [deck])
 
   const g = G.current
-  const me = g?.players[0]
+  const me = g ? (g.players.find((p) => (net ? p.uid === net.uid : p.id === 0)) ?? g.players[0]) : undefined
   const cur = g ? g.players[g.turn] : null
+  const isGuest = !!net && !net.host
+
+  // こたえる 人（この きかいの 人 なら 'local'、つうしんの 人 なら uid）
+  const whoOf = (p?: Player) => (p?.uid ? p.uid : 'local')
+  const isLocal = (to?: string) => (netRef.current ? to === netRef.current.uid : to === 'local')
+
+  // とおくの 人の こたえを まつ
+  function waitRemote(to: string, n: number, kind: string): Promise<string | number> {
+    return new Promise((res, rej) => {
+      pending.current.set(`${to}:${n}`, {
+        kind,
+        res: (v) => {
+          pending.current.delete(`${to}:${n}`)
+          res(v)
+        },
+        rej,
+      })
+    })
+  }
 
   // 人が えらぶまで まつ
-  function ask<T extends string | number>(p: Prompt): Promise<T> {
+  function ask<T extends string | number>(p: Prompt, who?: Player): Promise<T> {
     if (!G.current || G.current.aborted) return Promise.reject(new Abort())
-    setPrompt(p)
+    const to = whoOf(who)
+    const n = ++askN.current
+    setPrompt({ ...p, to, n })
+    if (!isLocal(to)) {
+      return waitRemote(to, n, p.kind).then((v) => {
+        setPrompt(null)
+        return v as T
+      })
+    }
     return new Promise<T>((res, rej) => {
       resolver.current = {
         res: (v) => {
@@ -310,20 +409,35 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       }
     })
   }
-  const answer = (v: string | number) => resolver.current?.res(v)
+  const answer = (v: string | number) => {
+    if (isGuest) {
+      if (!prompt?.n || answered === prompt.n) return
+      setAnswered(prompt.n)
+      sendSGAct(net!.code, net!.uid, prompt.n, v)
+      return
+    }
+    resolver.current?.res(v)
+  }
 
   // おしらせ（人の ばんは 「つぎへ」、コンピューターは すこし まって つぎへ）
   // タップで つぎへ（あなたが ゴールした あとは じどうで すすむ）
-  async function say(_p: Player, m: Omit<Extract<Prompt, { kind: 'msg' }>, 'kind'>) {
-    if (fast()) {
+  async function say(p: Player, m: Omit<Extract<Prompt, { kind: 'msg' }>, 'kind'>) {
+    // つうしん：その 人が タップ（コンピューターや ゴールずみの 人は じどう）
+    const auto = fast() || (!!netRef.current && (p.cpu || p.done || !p.uid))
+    if (auto) {
       setPrompt({ kind: 'msg', ...m })
-      await wait(900)
+      await wait(fast() ? 900 : 1700)
       setPrompt(null)
       return
     }
-    await ask({ kind: 'msg', ...m })
+    await ask({ kind: 'msg', ...m }, netRef.current ? p : undefined)
   }
-  const fast = () => !!G.current?.players[0].done
+  // 人が みんな ゴールしたら はやく すすむ
+  const fast = () => {
+    const ps = G.current?.players ?? []
+    const humans = ps.filter((x) => !x.cpu)
+    return humans.length > 0 && humans.every((x) => x.done)
+  }
   const stepMs = () => (fast() ? 110 : 230)
 
   async function roll(who: string, color?: string): Promise<number> {
@@ -354,7 +468,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       const behind = G.current!.players.some((o) => o !== p && prog(o) > prog(p) + 3)
       return behind || Math.random() < 0.35 ? FOREST_FIRST : WATER_FIRST
     }
-    const r = await ask<string>({ kind: 'branch' })
+    const r = await ask<string>({ kind: 'branch' }, p)
     return r === 'forest' ? FOREST_FIRST : WATER_FIRST
   }
   async function move(p: Player, steps: number) {
@@ -402,7 +516,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   async function catchBug(p: Player, bug: Card): Promise<boolean> {
     let how: string
     if (p.cpu) how = Math.random() < 0.5 ? 'dice' : 'quiz'
-    else how = await ask<string>({ kind: 'catch', bug })
+    else how = await ask<string>({ kind: 'catch', bug }, p)
     if (how === 'pass') return false
     if (how === 'quiz') {
       const quiz = makeQuiz(deck, bug)
@@ -411,7 +525,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         await cpuQuiz(p, quiz)
         ok = Math.random() < 0.65
       } else {
-        const a = await ask<number>({ kind: 'quiz', quiz, title: 'クイズで つかまえる' })
+        const a = await ask<number>({ kind: 'quiz', quiz, title: 'クイズで つかまえる' }, p)
         ok = a === quiz.answer
         if (ok) sfx.correct()
         else sfx.wrong()
@@ -428,9 +542,9 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   }
 
   async function cpuQuiz(p: Player, quiz: Quiz) {
-    if (fast()) {
+    if (fast() || netRef.current) {
       setPrompt({ kind: 'quiz', quiz, title: `${p.name}の クイズ`, cpu: true })
-      await wait(900)
+      await wait(fast() ? 900 : 1800)
       setPrompt(null)
       return
     }
@@ -455,6 +569,23 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     }
     const meF = humanIsP ? mine : foe
     const foeF = humanIsP ? foe : mine
+    const hp = humanIsP ? p : foeP!
+    if (!isLocal(whoOf(hp))) {
+      // とおくの 人が ミニゲームを する。ほかの 人は まつ
+      const n = ++askN.current
+      setPrompt({
+        kind: 'msg',
+        type: 'battle',
+        title: 'バトルちゅう！',
+        text: `${meF.name} たい ${foeF.name}… ${hp.name}が あそんでいるよ`,
+      })
+      setNetBattle({ to: hp.uid!, n, me: meF, foe: foeF })
+      const v = await waitRemote(hp.uid!, n, 'battle')
+      setNetBattle(null)
+      setPrompt(null)
+      const w = Number(v) === 1
+      return humanIsP ? w : !w
+    }
     const w = await new Promise<boolean>((res, rej) => {
       battleRes.current = { res, rej }
       setBattle({ me: meF, foe: foeF })
@@ -531,7 +662,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           await cpuQuiz(p, quiz)
           ok = Math.random() < 0.65
         } else {
-          ok = (await ask<number>({ kind: 'quiz', quiz, title: 'むしクイズ！' })) === quiz.answer
+          ok = (await ask<number>({ kind: 'quiz', quiz, title: 'むしクイズ！' }, p)) === quiz.answer
         }
         if (ok) {
           p.pts += 2
@@ -596,7 +727,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           const to = [...others].sort((x, y) => x.cage.length - y.cage.length)[0]
           let idx: number
           if (p.cpu) idx = p.cage.reduce((bi, c, i, a) => (c.hp < a[bi].hp ? i : bi), 0)
-          else idx = await ask<number>({ kind: 'give', to: to.name })
+          else idx = await ask<number>({ kind: 'give', to: to.name }, p)
           const [c] = p.cage.splice(idx, 1)
           to.cage.push(c)
           p.pts += 2
@@ -648,7 +779,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     const active = p.skill.uses > 0
     if (!p.cpu) {
       for (;;) {
-        const r = await ask<string>({ kind: 'roll', skill: active && p.usesLeft > 0 && !boost })
+        const r = await ask<string>({ kind: 'roll', skill: active && p.usesLeft > 0 && !boost }, p)
         if (r === 'skill') {
           p.usesLeft--
           if (p.skill.id === 'chikutto') await chikutto(p)
@@ -749,11 +880,35 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       .map((p) => ({ p, ...scoreOf(p.cage, p.place, p.pts) }))
       .sort((a, b) => b.total - a.total || a.p.place - b.p.place)
     setResults(res)
-    const iWin = res[0].p.id === 0
+    const n = netRef.current
+    const mine = n ? gg.players.find((x) => x.uid === n.uid) : gg.players[0]
+    const iWin = res[0].p === mine
     addPoints(iWin ? 10 : 5)
     if (iWin) sfx.win()
     else sfx.lose()
     setPhase('result')
+  }
+
+  function newPlayer(i: number, name: string, cpu: boolean, pc: Card, uid?: string): Player {
+    const skill = skillOf(pc.order)
+    return {
+      id: i,
+      name,
+      cpu,
+      color: COLORS[i],
+      partner: pc,
+      skill,
+      usesLeft: skill.uses,
+      pos: 0,
+      trail: [],
+      cage: [],
+      pts: 0,
+      skip: 0,
+      done: false,
+      place: 0,
+      lap: 0,
+      ...(uid ? { uid } : {}),
+    }
   }
 
   async function start() {
@@ -768,24 +923,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         pc = shuffle(deck).find((x) => !used.has(x.bugId)) ?? pick(deck)
         used.add(pc.bugId)
       }
-      const skill = skillOf(pc.order)
-      return {
-        id: i,
-        name: names[i],
-        cpu: i > 0,
-        color: COLORS[i],
-        partner: pc,
-        skill,
-        usesLeft: skill.uses,
-        pos: 0,
-        trail: [],
-        cage: [],
-        pts: 0,
-        skip: 0,
-        done: false,
-        place: 0,
-        lap: 0,
-      }
+      return newPlayer(i, names[i], i > 0, pc)
     })
     G.current = { players, turn: 0, round: 1, season: 'spring', seasonStep: 0, finish: [], log: [], laps }
     setResults(null)
@@ -799,13 +937,316 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   function quit() {
     abort()
     setPrompt(null)
+    leaveNet()
     setPhase('setup')
   }
 
+  // ================= つうしん =================
+  const [name, setName] = useState(() => loadStr(NAME_KEY, ''))
+  const [codeInput, setCodeInput] = useState('')
+  const [room, setRoom] = useState<SGRoom | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const unsub = useRef<(() => void) | null>(null)
+  const seenAct = useRef(new Map<string, number>())
+  const pool = useRef(new Map<string, Card>())
+  const [netDeck, setNetDeck] = useState<Card[] | null>(null)
+  const [netPhotos, setNetPhotos] = useState<Map<string, string>>(() => new Map())
+  const gotPoints = useRef(false)
+  useEffect(() => () => unsub.current?.(), [])
+
+  function leaveNet() {
+    const n = netRef.current
+    if (n) void leaveSGRoom(n.code, n.uid, n.host)
+    unsub.current?.()
+    unsub.current = null
+    setNet(null)
+    netRef.current = null
+    setRoom(null)
+    setNetDeck(null)
+  }
+
+  async function myPhoto(c: Card): Promise<string> {
+    if (printedPhoto(c)) return ''
+    const src = photoByBug.get(c.bugId)
+    return src ? compressImage(src, 120, 7000).catch(() => '') : ''
+  }
+
+  function watch(info: NetInfo) {
+    unsub.current?.()
+    seenAct.current = new Map()
+    gotPoints.current = false
+    unsub.current = watchSGRoom(info.code, (rm) => {
+      if (!rm || (rm.status === 'playing' && !rm.members[rm.host])) {
+        // ホストが いなくなった
+        abort()
+        unsub.current?.()
+        unsub.current = null
+        setNet(null)
+        netRef.current = null
+        setRoom(null)
+        setNetDeck(null)
+        setPrompt(null)
+        setPhase('setup')
+        setNotice('へやが なくなりました（へやを つくった 人が ぬけたよ）。')
+        return
+      }
+      setRoom(rm)
+      if (info.host) hostSee(rm)
+      else guestSee(rm, info)
+    })
+  }
+
+  // ホスト：こたえを うけとる・ぬけた 人は コンピューターに する
+  function hostSee(rm: SGRoom) {
+    for (const [uid, a] of Object.entries(rm.acts ?? {})) {
+      if ((seenAct.current.get(uid) ?? 0) >= a.n) continue
+      seenAct.current.set(uid, a.n)
+      pending.current.get(`${uid}:${a.n}`)?.res(a.v)
+    }
+    const gg = G.current
+    if (!gg || rm.status !== 'playing') return
+    for (const p of gg.players) {
+      if (p.uid && !rm.members[p.uid]) {
+        const gone = p.uid
+        p.uid = undefined
+        p.cpu = true
+        p.name = `${p.name}（CPU）`
+        for (const [k, v] of [...pending.current.entries()]) if (k.startsWith(`${gone}:`)) v.res(DEFAULT_ANSWER[v.kind] ?? 0)
+        bump()
+      }
+    }
+  }
+
+  // ゲスト：ホストの がめんを うつす
+  function guestSee(rm: SGRoom, info: NetInfo) {
+    if (rm.status !== 'playing' || !rm.view) return
+    if (pool.current.size !== rm.pool!.length) {
+      pool.current = new Map(rm.pool!.map((c) => [c.key, c]))
+      setNetDeck(rm.deck!.map((k) => pool.current.get(k)!).filter(Boolean))
+      setNetPhotos(new Map(rm.photos!.filter(([, u]) => !!u)))
+    }
+    const v = unpackView<View>(rm.view, pool.current)
+    for (const p of v.g.players) {
+      p.trail = p.trail ?? []
+      p.cage = p.cage ?? []
+    }
+    G.current = v.g
+    setPrompt(v.prompt)
+    setDie(v.die)
+    setFocus(v.focus)
+    setNetBattle(v.battle)
+    setResults(v.results)
+    if (v.phase === 'result' && v.results && !gotPoints.current) {
+      gotPoints.current = true
+      const iWin = v.results[0].p.uid === info.uid
+      addPoints(iWin ? 10 : 5)
+      if (iWin) sfx.win()
+      else sfx.lose()
+    }
+    setPhase(v.phase)
+    bump()
+  }
+
+  // ホスト：がめんを 書きこむ（かわった ときだけ、すこし まとめて）
+  const lastView = useRef('')
+  const viewTimer = useRef<number | null>(null)
+  useEffect(() => {
+    const n = netRef.current
+    if (!n?.host || !G.current || (phase !== 'play' && phase !== 'result')) return
+    const v: View = { g: G.current, prompt, die, focus, battle: netBattle, results, phase }
+    const s = packView(v)
+    if (s === lastView.current) return
+    lastView.current = s
+    if (viewTimer.current) return
+    viewTimer.current = window.setTimeout(() => {
+      viewTimer.current = null
+      if (netRef.current) writeSGView(netRef.current.code, lastView.current)
+    }, 60)
+  })
+
+  async function doCreate() {
+    if (!partner) return setNotice('あいぼうを えらんでね。')
+    if (!name.trim()) return setNotice('なまえを 入れてね。')
+    setBusy(true)
+    setNotice(null)
+    try {
+      const uid = await sgUid()
+      const code = await createSGRoom(name.trim(), laps, partner, await myPhoto(partner))
+      const info = { code, uid, host: true }
+      setNet(info)
+      netRef.current = info
+      watch(info)
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'へやを つくれませんでした。')
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function doJoin() {
+    if (!partner) return setNotice('あいぼうを えらんでね。')
+    if (!name.trim()) return setNotice('なまえを 入れてね。')
+    const code = normalizeRoomCode(codeInput)
+    if (code.length < ROOM_CODE_MIN) return setNotice('あいことば（えいごの ことば）を 入れてね。')
+    setBusy(true)
+    setNotice(null)
+    try {
+      const uid = await sgUid()
+      await joinSGRoom(code, name.trim(), partner, await myPhoto(partner))
+      const info = { code, uid, host: false }
+      setNet(info)
+      netRef.current = info
+      watch(info)
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'はいれませんでした。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // ホスト：はじめる
+  async function doNetStart() {
+    const n = netRef.current
+    if (!n?.host || !room) return
+    const ms = sgMembers(room)
+    if (ms.length + room.cpu < 2) return setNotice('あと 1人 いじょう（ともだち か コンピューター）')
+    setBusy(true)
+    try {
+      if (loop.current) await loop.current
+      const used = new Set<string>()
+      const players: Player[] = []
+      const photos: [string, string][] = []
+      ms.forEach((m) => {
+        const pc = m.partner ?? pick(deck)
+        used.add(pc.bugId)
+        if (m.photo) photos.push([pc.bugId, m.photo])
+        players.push(newPlayer(players.length, m.name, false, pc, m.id))
+      })
+      for (let i = 0; i < room.cpu && players.length < SG_MAX; i++) {
+        const pc = shuffle(deck).find((x) => !used.has(x.bugId)) ?? pick(deck)
+        used.add(pc.bugId)
+        players.push(newPlayer(players.length, `CPU ${i + 1}`, true, pc))
+      }
+      const poolMap = new Map<string, Card>()
+      for (const c of [...deck, ...players.map((p) => p.partner)]) poolMap.set(c.key, c)
+      const ids = [...new Set(deck.filter((c) => !printedPhoto(c)).map((c) => c.bugId))]
+      const deckPhotos = await Promise.all(
+        ids.map(async (id) => [id, await compressImage(photoByBug.get(id) ?? '', 96, 5000).catch(() => '')] as [string, string]),
+      )
+      setNetPhotos(new Map([...photos, ...deckPhotos].filter(([, u]) => !!u)))
+      G.current = { players, turn: 0, round: 1, season: 'spring', seasonStep: 0, finish: [], log: [], laps: room.laps }
+      const view: View = { g: G.current, prompt: null, die: { n: 1, rolling: false }, focus: 0, battle: null, results: null, phase: 'play' }
+      await startSGRoom(
+        n.code,
+        [...poolMap.values()],
+        deck.map((c) => c.key),
+        [...photos, ...deckPhotos.filter(([, u]) => u)],
+        packView(view),
+      )
+      sfx.battleStart()
+      setResults(null)
+      setPrompt(null)
+      setPhase('play')
+      await sleep(400)
+      const l = run()
+      loop.current = l
+      await l
+      if (loop.current === l) loop.current = null
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'はじめられませんでした。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   // ---------------- じゅんび ----------------
+  if (phase === 'setup' && net) {
+    const ms = room ? sgMembers(room) : []
+    const cpuMax = Math.max(0, SG_MAX - ms.length)
+    const cpu = Math.min(room?.cpu ?? 0, cpuMax)
+    return (
+      <div className="sg-setup">
+        <h3 className="sg-lobby-h">
+          📡 あつまっています（{ms.length}/{SG_MAX}人）
+        </h3>
+        <RoomWordCard code={net.code} note="この ことばを みんなに つたえてね。「あそぶ」→「すごろく」→「つうしんで」から はいるよ。" />
+        <ul className="sg-lobby">
+          {ms.map((m, i) => (
+            <li key={m.id}>
+              <img src={asset(`piece-${COLORS[i]}.webp`)} alt="" />
+              <b>
+                {m.id === room?.host ? '👑 ' : ''}
+                {m.name}
+                {m.id === net.uid ? '（あなた）' : ''}
+              </b>
+              <small>{m.partner ? `${m.partner.name}・${skillOf(m.partner.order).name}` : ''}</small>
+            </li>
+          ))}
+          {Array.from({ length: cpu }, (_, i) => (
+            <li key={`cpu${i}`} className="cpu">
+              <img src={asset(`piece-${COLORS[ms.length + i]}.webp`)} alt="" />
+              <b>🤖 CPU {i + 1}</b>
+            </li>
+          ))}
+        </ul>
+        {net.host && room ? (
+          <>
+            <section className="sg-box">
+              <h3>ながさ</h3>
+              <div className="sg-seg">
+                {[1, 2].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    className={room.laps === n ? 'on' : ''}
+                    onClick={() => (sfx.tap(), void setSGOptions(net.code, { laps: n }))}
+                  >
+                    {n}しゅう
+                  </button>
+                ))}
+              </div>
+            </section>
+            <section className="sg-box">
+              <h3>コンピューターも いれる</h3>
+              <div className="sg-seg">
+                {Array.from({ length: cpuMax + 1 }, (_, n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    className={cpu === n ? 'on' : ''}
+                    onClick={() => (sfx.tap(), void setSGOptions(net.code, { cpu: n }))}
+                  >
+                    {n ? `${n}人` : 'なし'}
+                  </button>
+                ))}
+              </div>
+            </section>
+            <button className="btn btn-primary sg-start" disabled={busy || ms.length + cpu < 2} onClick={() => void doNetStart()}>
+              {busy ? 'じゅんびちゅう…' : ms.length + cpu < 2 ? 'ともだちを まっています…' : `▶ ${ms.length + cpu}人で はじめる`}
+            </button>
+          </>
+        ) : (
+          <p className="sg-lobby-wait">{room ? `${room.laps}しゅう／へやを つくった 人が はじめるのを まってね` : 'つないでいます…'}</p>
+        )}
+        {notice && <p className="story-notice">{notice}</p>}
+        <button className="btn btn-ghost sg-help-btn" onClick={() => (sfx.tap(), leaveNet())}>
+          ← へやを でる
+        </button>
+      </div>
+    )
+  }
+
   if (phase === 'setup') {
     return (
       <div className="sg-setup">
+        <div className="sg-seg sg-mode">
+          <button type="button" className={mode === 'solo' ? 'on' : ''} onClick={() => (sfx.tap(), setMode('solo'), setNotice(null))}>
+            🤖 コンピューターと
+          </button>
+          <button type="button" className={mode === 'net' ? 'on' : ''} onClick={() => (sfx.tap(), setMode('net'), setNotice(null))}>
+            📡 つうしんで（4人まで）
+          </button>
+        </div>
         <DeckChip deck={deckChoice} onChange={onChangeDeck} />
         <section className="sg-box">
           <h3>ながさ</h3>
@@ -821,16 +1262,18 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             ))}
           </div>
         </section>
-        <section className="sg-box">
-          <h3>コンピューターの 人数</h3>
-          <div className="sg-seg">
-            {[1, 2, 3].map((n) => (
-              <button key={n} type="button" className={cpuN === n ? 'on' : ''} onClick={() => (sfx.tap(), setCpuN(n))}>
-                {n}人
-              </button>
-            ))}
-          </div>
-        </section>
+        {mode === 'solo' && (
+          <section className="sg-box">
+            <h3>コンピューターの 人数</h3>
+            <div className="sg-seg">
+              {[1, 2, 3].map((n) => (
+                <button key={n} type="button" className={cpuN === n ? 'on' : ''} onClick={() => (sfx.tap(), setCpuN(n))}>
+                  {n}人
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
         <section className="sg-box">
           <h3>
             あいぼうの 虫を えらぼう
@@ -858,9 +1301,35 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             })}
           </div>
         </section>
-        <button className="btn btn-primary sg-start" disabled={!partner} onClick={() => void start()}>
-          {partner ? `${partner.name}と しゅっぱつ！` : 'あいぼうを えらんでね'}
-        </button>
+        {mode === 'solo' ? (
+          <button className="btn btn-primary sg-start" disabled={!partner} onClick={() => void start()}>
+            {partner ? `${partner.name}と しゅっぱつ！` : 'あいぼうを えらんでね'}
+          </button>
+        ) : (
+          <section className="sg-box sg-netbox">
+            <h3>あなたの なまえ</h3>
+            <input
+              className="net-battle-input"
+              value={name}
+              maxLength={10}
+              placeholder="なまえ（10もじまで）"
+              onChange={(e) => {
+                setName(e.target.value)
+                saveStr(NAME_KEY, e.target.value)
+              }}
+            />
+            <button className="btn btn-primary sg-start" disabled={busy || !partner} onClick={() => void doCreate()}>
+              🆕 へやを つくる
+            </button>
+            <h3>ともだちの へやに はいる</h3>
+            <RoomWordInput value={codeInput} onChange={setCodeInput} />
+            <button className="btn sg-start" disabled={busy || !partner} onClick={() => void doJoin()}>
+              {busy ? 'じゅんびちゅう…' : '🔑 はいる'}
+            </button>
+            {!partner && <p className="sg-lobby-wait">さきに あいぼうを えらんでね</p>}
+          </section>
+        )}
+        {notice && <p className="story-notice">{notice}</p>}
         <button className="btn btn-ghost sg-help-btn" onClick={() => (sfx.tap(), setHelp(true))}>
           📖 あそびかた
         </button>
@@ -876,7 +1345,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         <h2>🏆 けっか はっぴょう</h2>
         <ol className="sg-rank">
           {results.map((r, i) => (
-            <li key={r.p.id} className={r.p.id === 0 ? 'me' : ''}>
+            <li key={r.p.id} className={r.p === me || (net ? r.p.uid === net.uid : r.p.id === 0) ? 'me' : ''}>
               <div className="sg-rank-head">
                 <span className="sg-rank-no">{i + 1}</span>
                 <img src={asset(`piece-${r.p.color}.webp`)} alt="" />
@@ -899,10 +1368,10 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             </li>
           ))}
         </ol>
-        <p className="sg-get">🎁 虫ポイント ＋{results[0].p.id === 0 ? 10 : 5}</p>
+        <p className="sg-get">🎁 虫ポイント ＋{(net ? results[0].p.uid === net.uid : results[0].p.id === 0) ? 10 : 5}</p>
         <div className="sg-result-btns">
-          <button className="btn btn-primary" onClick={() => setPhase('setup')}>
-            もういちど
+          <button className="btn btn-primary" onClick={() => (leaveNet(), setPhase('setup'))}>
+            {net ? 'おわる' : 'もういちど'}
           </button>
         </div>
       </div>
@@ -914,8 +1383,10 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   // ---------------- あそぶ ----------------
   const boardW = wide ? Math.min(vp.h - 24, (Math.min(vp.w, 1040) - 48) * 0.62) : Math.min(vp.w - 24, 600)
   const myTurn = cur === me
+  const canAnswer = !!prompt && isLocal(prompt.to) && (isGuest ? answered !== prompt.n : !!resolver.current)
   const promptView = renderPrompt()
-  const tapNext = !!prompt && !!resolver.current && (prompt.kind === 'msg' || (prompt.kind === 'quiz' && !!prompt.cpu))
+  const tapNext = canAnswer && (prompt!.kind === 'msg' || (prompt!.kind === 'quiz' && !!prompt!.cpu))
+  const guestBattle = isGuest && netBattle && netBattle.to === net!.uid ? netBattle : null
 
   return (
     <div className={`sg-table${wide ? ' wide' : ''}`}>
@@ -1008,6 +1479,20 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         </div>
       </div>
       {help && <Help onClose={() => setHelp(false)} />}
+      {guestBattle && (
+        <GuestBattle
+          key={guestBattle.n}
+          b={guestBattle}
+          deck={netDeck ?? deck}
+          photoOf={photoOf}
+          onEnd={(win) => {
+            sfx.tap()
+            setAnswered(guestBattle.n)
+            sendSGAct(net!.code, net!.uid, guestBattle.n, win ? 1 : 0)
+            setNetBattle(null)
+          }}
+        />
+      )}
       {battle && (
         <BattleOverlay
           me={battle.me}
@@ -1027,6 +1512,21 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   function renderPrompt(): ReactNode {
     const p = prompt
     if (!p) return <p className="sg-wait">…</p>
+    if (!canAnswer && (p.kind === 'roll' || p.kind === 'branch' || p.kind === 'catch' || p.kind === 'give'))
+      return (
+        <div className="sg-ev">
+          {p.kind === 'catch' && <EvHead type="sagasu" title={`${cur!.name}が 虫を みつけた！`} />}
+          {p.kind === 'catch' && (
+            <div className="sg-ev-card">
+              <PaperCard card={p.bug} photo={photoOf(p.bug)} width={wide ? 110 : 100} />
+              <p>{p.bug.name}</p>
+            </div>
+          )}
+          <p className="sg-wait">
+            {cur!.name}が {p.kind === 'roll' ? 'サイコロを ふるよ' : p.kind === 'branch' ? 'みちを えらんでいるよ' : 'えらんでいるよ'}…
+          </p>
+        </div>
+      )
     if (p.kind === 'roll')
       return (
         <div className="sg-ev">
@@ -1098,7 +1598,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           )}
           <div className="sg-btns col">
             {p.quiz.choices.map((ch, i) => (
-              <button key={i} className="btn sg-choice quiz" disabled={!myTurn} onClick={() => answer(i)}>
+              <button key={i} className="btn sg-choice quiz" disabled={!canAnswer || !!p.cpu} onClick={() => answer(i)}>
                 {ch}
               </button>
             ))}
@@ -1144,6 +1644,22 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       </div>
     )
   }
+}
+
+// ゲストの きかいで あそぶ バトル（ひらいた ときの あいてで きめる）
+function GuestBattle({
+  b,
+  deck,
+  photoOf,
+  onEnd,
+}: {
+  b: { me: Fighter; foe: Fighter }
+  deck: Card[]
+  photoOf: (c: Card) => string | undefined
+  onEnd: (win: boolean) => void
+}) {
+  const [f] = useState(b)
+  return <BattleOverlay me={f.me} foe={f.foe} deck={deck} photoOf={photoOf} onEnd={(r) => onEnd(r.win)} />
 }
 
 function EvHead({ type, title }: { type: SqType; title: string }) {
