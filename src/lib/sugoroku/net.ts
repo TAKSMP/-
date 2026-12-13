@@ -104,7 +104,7 @@ export async function setSGOptions(code: string, o: { laps?: number; cpu?: numbe
 }
 
 export async function startSGRoom(code: string, pool: Card[], deck: string[], photos: [string, string][], view: string): Promise<void> {
-  await update(roomRef(code), sanitize({ pool, deck, photos, view, status: 'playing', acts: null }))
+  await update(roomRef(code), sanitize({ pool, deck, photos, view, status: 'playing', acts: null, duel: null }))
 }
 
 export function writeSGView(code: string, view: string): void {
@@ -133,4 +133,21 @@ export function packView(v: unknown): string {
 }
 export function unpackView<T>(s: string, pool: Map<string, Card>): T {
   return JSON.parse(s, (_k, val) => (typeof val === 'string' && val.startsWith('§') ? (pool.get(val.slice(1)) ?? val) : val)) as T
+}
+
+// ---------- ふたりで どうじに あそぶ バトル（duel/{n}/{a|b}） ----------
+export interface DuelSide {
+  acts?: unknown[]
+  ready?: boolean
+  live?: number
+  final?: number
+}
+export function writeDuel(code: string, n: number, side: 'a' | 'b', v: DuelSide): void {
+  set(child(roomRef(code), `duel/${n}/${side}`), sanitize(v)).catch((e) => console.warn('すごろく：バトルを おくれませんでした', e))
+}
+export function watchDuel(code: string, n: number, cb: (v: { a: DuelSide; b: DuelSide }) => void): () => void {
+  return onValue(child(roomRef(code), `duel/${n}`), (snap) => {
+    const v = (snap.val() ?? {}) as { a?: DuelSide; b?: DuelSide }
+    cb({ a: { ...v.a, acts: v.a?.acts ?? [] }, b: { ...v.b, acts: v.b?.acts ?? [] } })
+  })
 }

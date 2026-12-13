@@ -42,10 +42,10 @@ const shuffle = <T,>(xs: T[]) => {
   return a
 }
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
-const canPut = (a: Card, b: Card) => a.order === b.order || a.hp === b.hp
+export const canPut = (a: Card, b: Card) => a.order === b.order || a.hp === b.hp
 
 // ---------- 小さい カード ----------
-function Chip({
+export function Chip({
   c,
   photo,
   onClick,
@@ -79,18 +79,21 @@ function Chip({
     </button>
   )
 }
-function Back() {
+export function Back() {
   return <span className="sb-back" />
 }
 
 // =============================================================
 //  ルーレット
 // =============================================================
-export function Roulette({ onPicked, auto }: { onPicked: (k: BattleKind) => void; auto?: boolean }) {
+export function Roulette({ onPicked, auto, fixed }: { onPicked: (k: BattleKind) => void; auto?: boolean; fixed?: BattleKind }) {
   const [spin, setSpin] = useState<number | null>(null)
   const [idx, setIdx] = useState(0)
   const [done, setDone] = useState(false)
-  const target = useMemo(() => Math.floor(Math.random() * BATTLE_KINDS.length), [])
+  const target = useMemo(
+    () => (fixed ? BATTLE_KINDS.findIndex((k) => k.id === fixed) : Math.floor(Math.random() * BATTLE_KINDS.length)),
+    [fixed],
+  )
   async function go() {
     if (spin !== null) return
     sfx.tap()
@@ -138,7 +141,7 @@ export function Roulette({ onPicked, auto }: { onPicked: (k: BattleKind) => void
 // =============================================================
 //  むしバトル：わざを えらんで 3ターン
 // =============================================================
-function moveDmg(m: Card['moves'][number]): number {
+export function moveDmg(m: Card['moves'][number]): number {
   const hits = m.hits ? Math.round((m.hits[0] + m.hits[1]) / 2) : 1
   return (m.dmg ?? 0) * hits
 }

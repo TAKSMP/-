@@ -47,7 +47,8 @@ import {
   type Season,
   type Skill,
 } from '../lib/sugoroku/game'
-import { BATTLE_KINDS, BattleOverlay, type Fighter } from './SugorokuBattle'
+import { BATTLE_KINDS, BattleOverlay, type BattleKind, type Fighter } from './SugorokuBattle'
+import { DuelOverlay } from './SugorokuDuel'
 import './SugorokuBattle.css'
 import {
   createSGRoom,
@@ -175,7 +176,8 @@ interface View {
   prompt: Shown | null
   die: { n: number; rolling: boolean; who?: string; vs?: { a: number; b: number } }
   focus: number | null
-  battle: { to: string; n: number; me: Fighter; foe: Fighter } | null
+  // pvp：ふたりとも 人（つうしん）の ときは ふたり どうじに あそぶ（me＝A＝とまった 人、to＝A、b＝B）
+  battle: { to: string; n: number; me: Fighter; foe: Fighter; pvp?: { seed: number; kind: BattleKind; b: string } } | null
   results: { p: Player; total: number; lines: ScoreLine[] }[] | null
   phase: 'play' | 'result'
 }
@@ -334,6 +336,13 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const pending = useRef(new Map<string, { kind: string; res: (v: string | number) => void; rej: (e: Error) => void }>())
   const [answered, setAnswered] = useState(-1)
   const [netBattle, setNetBattle] = useState<View['battle']>(null)
+  // ふたりで あそぶ バトル（はじまったら おわるまで ひらいておく）
+  const [duel, setDuel] = useState<View['battle']>(null)
+  const [duelDone, setDuelDone] = useState(-1)
+  useEffect(() => {
+    if (netBattle?.pvp && netBattle.n !== duel?.n) setDuel(netBattle)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [netBattle])
   const [die, setDie] = useState<{ n: number; rolling: boolean; who?: string; vs?: { a: number; b: number } }>({ n: 1, rolling: false })
   const [focus, setFocus] = useState<number | null>(null)
   const [zoom, setZoom] = useState(true)
@@ -353,6 +362,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     pending.current.clear()
     setBattle(null)
     setNetBattle(null)
+    setDuel(null)
   }
   useEffect(() => () => abort(), [])
   // まつ（とちゅうで やめたら そこで おわる）
@@ -570,6 +580,17 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     const meF = humanIsP ? mine : foe
     const foeF = humanIsP ? foe : mine
     const hp = humanIsP ? p : foeP!
+    if (netRef.current && humanIsP && humanIsFoe && p.uid && foeP!.uid) {
+      // ふたりとも 人：ふたり どうじに あそぶ。けっかは A（とまった 人）から うけとる
+      const n = ++askN.current
+      const kind = pick(BATTLE_KINDS).id
+      setPrompt({ kind: 'msg', type: 'battle', title: 'ふたりで バトルちゅう！', text: `${p.name} たい ${foeP!.name}…` })
+      setNetBattle({ to: p.uid, n, me: mine, foe, pvp: { seed: Math.floor(Math.random() * 1e9), kind, b: foeP!.uid } })
+      const v = await waitRemote(p.uid, n, 'battle')
+      setNetBattle(null)
+      setPrompt(null)
+      return Number(v) === 1
+    }
     if (!isLocal(whoOf(hp))) {
       // とおくの 人が ミニゲームを する。ほかの 人は まつ
       const n = ++askN.current
@@ -1386,7 +1407,8 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const canAnswer = !!prompt && isLocal(prompt.to) && (isGuest ? answered !== prompt.n : !!resolver.current)
   const promptView = renderPrompt()
   const tapNext = canAnswer && (prompt!.kind === 'msg' || (prompt!.kind === 'quiz' && !!prompt!.cpu))
-  const guestBattle = isGuest && netBattle && netBattle.to === net!.uid ? netBattle : null
+  const guestBattle = isGuest && netBattle && !netBattle.pvp && netBattle.to === net!.uid ? netBattle : null
+  const duelSide = duel && duel.n !== duelDone && net ? (duel.to === net.uid ? 'a' : duel.pvp!.b === net.uid ? 'b' : null) : null
 
   return (
     <div className={`sg-table${wide ? ' wide' : ''}`}>
@@ -1479,6 +1501,28 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         </div>
       </div>
       {help && <Help onClose={() => setHelp(false)} />}
+      {duel && duelSide && net && (
+        <DuelOverlay
+          key={duel.n}
+          code={net.code}
+          n={duel.n}
+          side={duelSide}
+          seed={duel.pvp!.seed}
+          kind={duel.pvp!.kind}
+          A={duel.me}
+          B={duel.foe}
+          deck={netDeck ?? deck}
+          photoOf={photoOf}
+          foeGone={!!room && !room.members[duelSide === 'a' ? duel.pvp!.b : duel.to]}
+          onEnd={(win) => {
+            sfx.tap()
+            setDuelDone(duel.n)
+            if (duelSide !== 'a') return
+            if (net.host) pending.current.get(`${net.uid}:${duel.n}`)?.res(win ? 1 : 0)
+            else sendSGAct(net.code, net.uid, duel.n, win ? 1 : 0)
+          }}
+        />
+      )}
       {guestBattle && (
         <GuestBattle
           key={guestBattle.n}

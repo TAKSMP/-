@@ -347,3 +347,28 @@
 .sb-result.lose p {
   color: #c8442a;
 }
+
+/* ふたりで たいせん */
+.sb-pvp {
+  margin: 0 0 4px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #2f7de1;
+}
+.sb-waiting {
+  color: #8a7350;
+  animation: sb-blink 1.2s ease-in-out infinite;
+}
+@keyframes sb-blink {
+  50% {
+    opacity: 0.45;
+  }
+}
+.sb-count {
+  margin: 12px 0;
+  text-align: center;
+  font-size: 46px;
+  font-weight: 900;
+  color: #cf4f34;
+}
