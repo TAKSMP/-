@@ -345,8 +345,8 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
 
   if (game === 'sugoroku') {
     return withDeck(
-      '🎲 ちょうむしの森 だいぼうけん すごろく',
-      'あいぼうの 虫と 森を めぐって 虫を あつめよう！',
+      '🎲 ちょうむしすごろく',
+      'ちょうむしの森で 虫を あつめる だいぼうけん！',
       4,
       (d) => <SugorokuPage key={d} bugs={bugs} deck={d} onChangeDeck={changeDeck} />,
       null,
