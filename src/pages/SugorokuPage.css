@@ -822,3 +822,14 @@
   display: flex;
   gap: 4px;
 }
+.sg-dice-row.can-stop {
+  cursor: pointer;
+}
+.sg-stop {
+  animation: sg-stop-pulse 0.7s ease-in-out infinite;
+}
+@keyframes sg-stop-pulse {
+  50% {
+    transform: scale(1.05);
+  }
+}

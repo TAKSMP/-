@@ -161,6 +161,7 @@ const prog = (p: Player) => p.lap * 100 + progressOf(p.pos)
 type Prompt =
   | { kind: 'roll'; skill: boolean }
   | { kind: 'branch' }
+  | { kind: 'stop' }
   | { kind: 'catch'; bug: Card }
   | { kind: 'quiz'; quiz: Quiz; title: string; cpu?: boolean }
   | { kind: 'give'; to: string }
@@ -183,6 +184,7 @@ interface View {
   phase: 'play' | 'result'
 }
 const DEFAULT_ANSWER: Record<string, string | number> = {
+  stop: 'ok',
   roll: 'roll',
   branch: 'water',
   catch: 'dice',
@@ -451,7 +453,29 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   }
   const stepMs = () => (fast() ? 110 : 230)
 
-  async function roll(who: string, color?: string): Promise<number> {
+  // by：人なら まわしつづけて、じぶんで「ストップ」を おす
+  async function roll(who: string, color?: string, by?: Player): Promise<number> {
+    if (by && !by.cpu && !by.done && !G.current?.aborted) {
+      let face = dice()
+      setDie({ n: face, rolling: true, who })
+      sfx.tap()
+      const id = window.setInterval(() => {
+        let f = dice()
+        if (f === face) f = (f % 6) + 1
+        face = f
+        setDie({ n: f, rolling: true, who })
+      }, 75)
+      try {
+        await ask({ kind: 'stop' }, by)
+      } finally {
+        window.clearInterval(id)
+      }
+      sfx.hit()
+      setDie({ n: face, rolling: false, who })
+      void color
+      await wait(450)
+      return face
+    }
     const n = dice()
     setDie({ n: 1, rolling: true, who })
     sfx.tap()
@@ -544,7 +568,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       return ok
     }
     // サイコロしょうぶ
-    const a = (await roll(p.name)) + (p.skill.id === 'nebari' ? 1 : 0) + (p.partner.speed >= bug.speed ? 1 : 0)
+    const a = (await roll(p.name, undefined, p)) + (p.skill.id === 'nebari' ? 1 : 0) + (p.partner.speed >= bug.speed ? 1 : 0)
     const b = (await roll(bug.name)) + tierBonus(bug)
     setDie((d) => ({ ...d, vs: { a, b } }))
     await wait(fast() ? 200 : 600)
@@ -738,7 +762,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       case 'mitsu': {
         if (depth > 0) break
         await say(p, { type: 'mitsu', title: 'じゅえきを みつけた！', text: 'げんきが でて もう1かい サイコロ', tone: 'good' })
-        const n = await roll(p.name)
+        const n = await roll(p.name, undefined, p)
         await move(p, n)
         if (p.pos !== GOAL) await land(p, depth + 1)
         break
@@ -823,7 +847,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         }
       }
     }
-    let n = await roll(p.name)
+    let n = await roll(p.name, undefined, p)
     if (p.cpu && p.skill.id === 'jump' && p.usesLeft > 0 && n >= 4) {
       p.usesLeft--
       boost = 'jump'
@@ -1488,7 +1512,10 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           {promptView}
           {tapNext && <span className="sg-tap">▼ タップで つぎへ</span>}
         </div>
-        <div className="sg-dice-row">
+        <div
+          className={`sg-dice-row${prompt?.kind === 'stop' && canAnswer ? ' can-stop' : ''}`}
+          onClick={() => prompt?.kind === 'stop' && canAnswer && answer('ok')}
+        >
           <Die n={die.n} rolling={die.rolling} color={COLOR_HEX[cur.color]} />
           <span className="sg-dice-who">
             {die.vs ? (
@@ -1575,6 +1602,21 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   function renderPrompt(): ReactNode {
     const p = prompt
     if (!p) return <p className="sg-wait">…</p>
+    if (p.kind === 'stop')
+      return canAnswer ? (
+        <div className="sg-ev">
+          <p className="sg-ev-title">サイコロが まわっているよ！</p>
+          <div className="sg-btns">
+            <button className="btn btn-primary sg-big sg-stop" onClick={() => answer('ok')}>
+              ✋ ストップ！
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="sg-ev">
+          <p className="sg-wait">{cur!.name}が サイコロを とめるよ…</p>
+        </div>
+      )
     if (!canAnswer && (p.kind === 'roll' || p.kind === 'branch' || p.kind === 'catch' || p.kind === 'give'))
       return (
         <div className="sg-ev">
