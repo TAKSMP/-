@@ -15,7 +15,20 @@ import { sfx } from '../lib/sound'
 import { addPoints } from '../lib/points'
 import { isWide, useViewport } from '../lib/viewport'
 import { orderColor } from './PageOnePage'
-import { AREA_NAME, BOARD_H, BOARD_W, BRANCH, FOREST_FIRST, GOAL, SEASON_XY, SQ_D, SQUARES, WATER_FIRST, progressOf, type SqType } from '../lib/sugoroku/board'
+import {
+  AREA_NAME,
+  BOARD_H,
+  BOARD_W,
+  BRANCH,
+  FOREST_FIRST,
+  GOAL,
+  SEASON_XY,
+  SQ_D,
+  SQUARES,
+  WATER_FIRST,
+  progressOf,
+  type SqType,
+} from '../lib/sugoroku/board'
 import {
   ROUNDS_PER_SEASON,
   SEASONS,
@@ -34,6 +47,8 @@ import {
   type Season,
   type Skill,
 } from '../lib/sugoroku/game'
+import { BATTLE_KINDS, BattleOverlay, type Fighter } from './SugorokuBattle'
+import './SugorokuBattle.css'
 import './SugorokuPage.css'
 
 interface Props {
@@ -145,7 +160,11 @@ function MiniBug({ c, photo }: { c: Card; photo?: string }) {
 const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] }
 function Die({ n, rolling, size = 64, color }: { n: number; rolling?: boolean; size?: number; color?: string }) {
   return (
-    <span className={`sg-die${rolling ? ' rolling' : ''}`} style={{ width: size, height: size, borderColor: color }} aria-label={`サイコロ ${n}`}>
+    <span
+      className={`sg-die${rolling ? ' rolling' : ''}`}
+      style={{ width: size, height: size, borderColor: color }}
+      aria-label={`サイコロ ${n}`}
+    >
       {Array.from({ length: 9 }, (_, i) => (
         <i key={i} className={PIPS[n]?.includes(i) ? 'on' : ''} style={n === 1 && i === 4 ? { background: '#d2462a' } : undefined} />
       ))}
@@ -249,6 +268,9 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const [die, setDie] = useState<{ n: number; rolling: boolean; who?: string; vs?: { a: number; b: number } }>({ n: 1, rolling: false })
   const [focus, setFocus] = useState<number | null>(null)
   const [zoom, setZoom] = useState(true)
+  // バトル（ルーレット → ミニゲーム）
+  const [battle, setBattle] = useState<{ me: Fighter; foe: Fighter } | null>(null)
+  const battleRes = useRef<{ res: (w: boolean) => void; rej: (e: Error) => void } | null>(null)
   const [results, setResults] = useState<{ p: Player; total: number; lines: ScoreLine[] }[] | null>(null)
 
   // やめる・ページを はなれる：ループを とめる
@@ -256,6 +278,9 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     if (G.current) G.current.aborted = true
     resolver.current?.rej(new Abort())
     resolver.current = null
+    battleRes.current?.rej(new Abort())
+    battleRes.current = null
+    setBattle(null)
   }
   useEffect(() => () => abort(), [])
   // まつ（とちゅうで やめたら そこで おわる）
@@ -365,7 +390,12 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     bump()
     sfx.badge()
     const who = p ?? gg.players[0]
-    await say(p ?? { ...who, cpu: true }, { type: 'kisetsu', title: `${SEASON_NAME[gg.season]}に なった！`, text: `${why}${SEASON_HINT[gg.season]}`, tone: 'good' })
+    await say(p ?? { ...who, cpu: true }, {
+      type: 'kisetsu',
+      title: `${SEASON_NAME[gg.season]}に なった！`,
+      text: `${why}${SEASON_HINT[gg.season]}`,
+      tone: 'good',
+    })
   }
 
   // ---------- マスの できごと ----------
@@ -407,12 +437,66 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     await ask({ kind: 'quiz', quiz, title: `${p.name}の クイズ`, cpu: true })
   }
 
+  // バトル：p が かったら true（人が かかわる ときは ミニゲーム）
+  async function fight(p: Player, foe: Fighter, foeP?: Player): Promise<boolean> {
+    const mine: Fighter = { name: p.name, card: p.partner, color: COLOR_HEX[p.color] }
+    const humanIsP = !p.cpu
+    const humanIsFoe = !!foeP && !foeP.cpu
+    if (!humanIsP && !humanIsFoe) {
+      // コンピューターどうし：ルーレットだけ して けっか
+      const k = pick(BATTLE_KINDS)
+      const win = Math.random() < 0.5 + (tierBonus(p.partner) - tierBonus(foe.card)) * 0.1
+      await say(p, {
+        type: 'battle',
+        title: `ルーレット：${k.emoji} ${k.name}！`,
+        text: `${p.name} たい ${foe.name}… ${win ? p.name : foe.name}の かち！`,
+      })
+      return win
+    }
+    const meF = humanIsP ? mine : foe
+    const foeF = humanIsP ? foe : mine
+    const w = await new Promise<boolean>((res, rej) => {
+      battleRes.current = { res, rej }
+      setBattle({ me: meF, foe: foeF })
+    })
+    battleRes.current = null
+    setBattle(null)
+    return humanIsP ? w : !w
+  }
+
   async function land(p: Player, depth = 0) {
     const gg = G.current!
     const sq = SQUARES[p.pos]
     setFocus(sq.i)
+    // おなじ マスに だれか いたら バトル
+    const rival = gg.players.find((o) => o !== p && !o.done && o.pos === p.pos && p.pos !== 0)
+    if (rival) {
+      sfx.battleStart()
+      await say(p, {
+        type: 'battle',
+        big: true,
+        title: `${rival.name}と おなじ マス！`,
+        text: 'バトルで しょうぶ！ かつと ＋3てん、まけると 2マス もどる',
+      })
+      const win = await fight(p, { name: rival.name, card: rival.partner, color: COLOR_HEX[rival.color] }, rival)
+      const [w, l] = win ? [p, rival] : [rival, p]
+      w.pts += 3
+      await say(p, {
+        type: 'battle',
+        title: `${w.name}の かち！ ＋3てん`,
+        text: `${l.name}は 2マス もどる`,
+        tone: !w.cpu ? 'good' : !l.cpu ? 'bad' : undefined,
+      })
+      await back(l, 2)
+      if (p.pos !== sq.i) return // まけて もどった
+    }
     // ワンクッション：「〇〇マスに とまった！」
-    await say(p, { type: sq.type, big: true, title: `${p.cpu ? `${p.name}は ` : ''}「${SQ_NAME[sq.type]}」マスに とまった！`, text: SQ_DESC[sq.type] })
+    await say(p, {
+      type: sq.type,
+      big: true,
+      title: `${p.cpu ? `${p.name}は ` : ''}「${SQ_NAME[sq.type]}」マスに とまった！`,
+      text: SQ_DESC[sq.type],
+    })
     switch (sq.type) {
       case 'sagasu': {
         if (p.cage.length >= CAGE_MAX) {
@@ -421,11 +505,16 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         }
         const bug = spawnBug(deck, sq.area, gg.season)
         if (!bug) {
-          await say(p, { type: 'sagasu', title: 'みつからなかった…', text: gg.season === 'winter' ? '虫たちは ふゆごもり ちゅう。たまごや さなぎで ねむっているよ' : 'にげられちゃった' })
+          await say(p, {
+            type: 'sagasu',
+            title: 'みつからなかった…',
+            text: gg.season === 'winter' ? '虫たちは ふゆごもり ちゅう。たまごや さなぎで ねむっているよ' : 'にげられちゃった',
+          })
           break
         }
         sfx.discover()
-        if (p.cpu) await say(p, { type: 'sagasu', title: `${AREA_NAME[sq.area]}で 虫を みつけた！`, text: `${bug.name}が でた！`, card: bug })
+        if (p.cpu)
+          await say(p, { type: 'sagasu', title: `${AREA_NAME[sq.area]}で 虫を みつけた！`, text: `${bug.name}が でた！`, card: bug })
         const ok = await catchBug(p, bug)
         if (ok) {
           p.cage.push(bug)
@@ -459,19 +548,13 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       case 'battle': {
         const foe = spawnBug(deck, sq.area, 'summer') ?? pick(deck)
         sfx.battleStart()
-        await say(p, { type: 'battle', title: 'バトル！', text: `${foe.name}が しょうぶを いどんできた！`, card: foe })
-        const a = (await roll(p.name)) + tierBonus(p.partner) + (p.skill.id === 'nebari' ? 1 : 0)
-        const b = (await roll(foe.name)) + tierBonus(foe)
-        setDie((d) => ({ ...d, vs: { a, b } }))
-        await wait(fast() ? 200 : 700)
-        setDie((d) => ({ ...d, vs: undefined }))
-        if (a >= b) {
+        await say(p, { type: 'battle', title: 'バトル！', text: `やせいの ${foe.name}が しょうぶを いどんできた！`, card: foe })
+        const win = await fight(p, { name: `やせいの ${foe.name}`, card: foe, color: '#6b4423' })
+        if (win) {
           p.pts += 3
-          sfx.hit()
-          await say(p, { type: 'battle', title: 'かった！ ＋3てん', text: `${p.partner.name}の かち！（${a} たい ${b}）`, tone: 'good' })
+          await say(p, { type: 'battle', title: 'かった！ ＋3てん', text: `${p.partner.name}の かち！`, tone: 'good' })
         } else {
-          sfx.lose()
-          await say(p, { type: 'battle', title: 'まけた… 2マス もどる', text: `${foe.name}の かち（${a} たい ${b}）`, tone: 'bad' })
+          await say(p, { type: 'battle', title: 'まけた… 2マス もどる', text: `${foe.name}の かち`, tone: 'bad' })
           await back(p, 2)
         }
         break
@@ -527,7 +610,13 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             p.cage.push(c)
             bump()
             sfx.gift()
-            await say(p, { type: 'okuru', title: 'プレゼントを もらった！', text: `${from.name}から ${c.name}を もらった`, card: c, tone: 'good' })
+            await say(p, {
+              type: 'okuru',
+              title: 'プレゼントを もらった！',
+              text: `${from.name}から ${c.name}を もらった`,
+              card: c,
+              tone: 'good',
+            })
           } else await say(p, { type: 'okuru', title: 'おくりもの', text: 'まだ だれも 虫を もっていない' })
         }
         break
@@ -595,7 +684,12 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       p.lap++
       p.pts += 2
       sfx.badge()
-      await say(p, { type: 'goal', title: `${p.name} 大木に とうちゃく！ ＋2てん`, text: `${p.lap + 1}しゅうめへ！ スタートから もういちど 森を めぐろう`, tone: 'good' })
+      await say(p, {
+        type: 'goal',
+        title: `${p.name} 大木に とうちゃく！ ＋2てん`,
+        text: `${p.lap + 1}しゅうめへ！ スタートから もういちど 森を めぐろう`,
+        tone: 'good',
+      })
       p.pos = 0
       p.trail = []
       setFocus(0)
@@ -748,7 +842,12 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             {cands.map((c) => {
               const sk = skillOf(c.order)
               return (
-                <button key={c.key} type="button" className={`sg-cand${partner?.key === c.key ? ' on' : ''}`} onClick={() => (sfx.tap(), setPartner(c))}>
+                <button
+                  key={c.key}
+                  type="button"
+                  className={`sg-cand${partner?.key === c.key ? ' on' : ''}`}
+                  onClick={() => (sfx.tap(), setPartner(c))}
+                >
                   <PaperCard card={c} photo={photoOf(c)} width={wide ? 132 : 104} />
                   <span className="sg-skill">
                     <b>{sk.name}</b>
@@ -821,7 +920,15 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   return (
     <div className={`sg-table${wide ? ' wide' : ''}`}>
       <div className="sg-left">
-        <Board w={boardW} season={g.season} players={g.players} focus={focus} center={cur.pos} zoom={zoom} onToggle={() => setZoom((z) => !z)} />
+        <Board
+          w={boardW}
+          season={g.season}
+          players={g.players}
+          focus={focus}
+          center={cur.pos}
+          zoom={zoom}
+          onToggle={() => setZoom((z) => !z)}
+        />
       </div>
       <div className="sg-right">
         <div className="sg-bar">
@@ -892,11 +999,27 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             </span>
           </div>
           <div className="sg-cage-row">
-            {me.cage.length ? me.cage.map((c, i) => <MiniBug key={i} c={c} photo={photoOf(c)} />) : <em className="sg-empty">まだ からっぽ</em>}
+            {me.cage.length ? (
+              me.cage.map((c, i) => <MiniBug key={i} c={c} photo={photoOf(c)} />)
+            ) : (
+              <em className="sg-empty">まだ からっぽ</em>
+            )}
           </div>
         </div>
       </div>
       {help && <Help onClose={() => setHelp(false)} />}
+      {battle && (
+        <BattleOverlay
+          me={battle.me}
+          foe={battle.foe}
+          deck={deck}
+          photoOf={photoOf}
+          onEnd={(r) => {
+            sfx.tap()
+            battleRes.current?.res(r.win)
+          }}
+        />
+      )}
     </div>
   )
 
@@ -1036,7 +1159,10 @@ function Help({ onClose }: { onClose: () => void }) {
   const rows: [SqType, string][] = [
     ['sagasu', 'むしさがし：その ばしょの 虫が でる。サイコロ か クイズで つかまえる'],
     ['quiz', 'クイズ：せいかいで ＋2てん'],
-    ['battle', 'バトル：かつと ＋3てん、まけると 2マス もどる'],
+    [
+      'battle',
+      'バトル：ルーレットで あそびかたが きまる（むしバトル・カードバトル・レース・スピード・ページワン・ポーカー）。かつと ＋3てん、まけると 2マス もどる。ほかの 人と おなじ マスに とまっても バトル！',
+    ],
     ['teki', 'てき：3マス もどる'],
     ['ame', 'あめ：1かい やすみ'],
     ['mitsu', 'みつ：もう1かい サイコロ'],
@@ -1069,7 +1195,10 @@ function Help({ onClose }: { onClose: () => void }) {
           ))}
         </ul>
         <h4>てんすう</h4>
-        <p>虫 1ぴき 1てん（R 2てん・SR/UR 3てん）／おなじ目 3びき ＋3・5ひき ＋6／いろいろな目 4しゅるい ＋4／ちょうむしワン ＋5／ゴール 1ばん ＋5・2ばん ＋3・3ばん ＋1</p>
+        <p>
+          虫 1ぴき 1てん（R 2てん・SR/UR 3てん）／おなじ目 3びき ＋3・5ひき ＋6／いろいろな目 4しゅるい ＋4／ちょうむしワン ＋5／ゴール
+          1ばん ＋5・2ばん ＋3・3ばん ＋1
+        </p>
       </div>
     </div>
   )
