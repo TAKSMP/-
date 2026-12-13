@@ -17,6 +17,7 @@ import { CardGamePage } from './CardGamePage'
 import { PokerPage } from './PokerPage'
 import { SpeedPage } from './SpeedPage'
 import { SolitairePage } from './SolitairePage'
+import { SugorokuPage } from './SugorokuPage'
 import { PageOnePage } from './PageOnePage'
 import { sfx } from '../lib/sound'
 import { guardLock } from '../lib/childLock'
@@ -31,7 +32,7 @@ interface Props {
 // 画面（Game）→ チャイルドロックの 項目キー（メニューは null）
 const LOCK_KEY: Partial<Record<string, string>> = {
   quiz: 'quiz', battleQuiz: 'battleQuiz', kentei: 'kentei', shop: 'shop', story: 'story', dojo: 'dojo', dojoAdult: 'dojoAdult', dojoChouchou: 'dojoChouchou',
-  battle: 'battle', battleOld: 'battleOld', net: 'net', race: 'race', raceOld: 'raceOld', cardGame: 'cardGame', pageOne: 'pageOne', poker: 'poker', speed: 'speed', solitaire: 'solitaire',
+  battle: 'battle', battleOld: 'battleOld', net: 'net', race: 'race', raceOld: 'raceOld', cardGame: 'cardGame', pageOne: 'pageOne', poker: 'poker', speed: 'speed', solitaire: 'solitaire', sugoroku: 'sugoroku',
 }
 
 // ゲーム → クイズ／ストーリー（ストーリーモード／わざ道場）／バトル／レース。
@@ -59,6 +60,7 @@ type Game =
   | 'poker'
   | 'speed'
   | 'solitaire'
+  | 'sugoroku'
   | 'pageOne'
 
 // 「ゲーム」ページ。クイズ・ストーリー・バトル・レースを えらべる。
@@ -71,15 +73,15 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
     // ロック中の ゲームは ひらけない（「また あそぼうね」を だす）
     if (g && !guardLock(LOCK_KEY[g])) return
     sfx.tap()
-    if (g === 'cardGame' || g === 'pageOne' || g === 'poker' || g === 'speed' || g === 'solitaire') setDeck(null)
+    if (g === 'cardGame' || g === 'pageOne' || g === 'poker' || g === 'speed' || g === 'solitaire' || g === 'sugoroku') setDeck(null)
     setGame(g)
   }
   // カードを えらぶ がめん（カードゲームを えらんだ あと）
-  function withDeck(title: ReactNode, sub: string, minBugs: number, body: (d: DeckChoice) => ReactNode) {
+  function withDeck(title: ReactNode, sub: string, minBugs: number, body: (d: DeckChoice) => ReactNode, back: Game = 'cardMenu', backLabel = 'カードゲーム') {
     if (!deck)
       return frame(
-        'cardMenu',
-        'カードゲーム',
+        back,
+        backLabel,
         header(title, sub),
         <DeckPicker
           bugs={bugs}
@@ -90,7 +92,7 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
           }}
         />,
       )
-    return frame('cardMenu', 'カードゲーム', header(title, sub), body(deck))
+    return frame(back, backLabel, header(title, sub), body(deck))
   }
   const changeDeck = () => setDeck(null)
 
@@ -341,6 +343,17 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
     ))
   }
 
+  if (game === 'sugoroku') {
+    return withDeck(
+      '🎲 ちょうむしの森 だいぼうけん すごろく',
+      'あいぼうの 虫と 森を めぐって 虫を あつめよう！',
+      4,
+      (d) => <SugorokuPage key={d} bugs={bugs} deck={d} onChangeDeck={changeDeck} />,
+      null,
+      'ゲーム',
+    )
+  }
+
   if (game === 'solitaire') {
     return withDeck('🂡 ちょうむしソリティア', 'ひとりで あそぶ カードゲーム', 4, (d) => (
       <SolitairePage key={d} bugs={bugs} deck={d} onChangeDeck={changeDeck} />
@@ -411,6 +424,11 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
           <span className="game-emoji">🃏</span>
           <span className="game-title">カードゲーム</span>
           <span className="game-desc">カードバトル・ページワン・ポーカー・スピード。図鑑の 虫が カードに！</span>
+        </button>
+        <button className="game-card sugoroku" onClick={() => go('sugoroku')}>
+          <span className="game-emoji">🎲</span>
+          <span className="game-title">すごろく</span>
+          <span className="game-desc">ちょうむしの森 だいぼうけん！ あいぼうと 虫を あつめよう</span>
         </button>
         <button className="game-card race" onClick={() => go('race')}>
           <span className="game-emoji">🏁</span>

@@ -57,7 +57,7 @@
   }
   .play-menu .game-card,
   .design-forest .play-menu .game-card {
-    height: calc((100dvh - 52px - 64px - 2 * var(--menu-gap)) / 3);
+    height: calc((100dvh - 52px - 64px - 3 * var(--menu-gap)) / 4);
     min-height: 96px;
   }
   .play-menu .game-emoji {

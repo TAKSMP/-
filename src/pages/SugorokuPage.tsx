@@ -1,0 +1,1008 @@
+// =============================================================
+//  ちょうむしの森 だいぼうけん すごろく
+//  ・あいぼうの 虫と いっしょに 森を めぐって、虫を つかまえる
+//  ・1人 ＋ コンピューター 1〜3人
+//  ・ゲームの すすみは async の ループ。人の えらぶ ところは ask() で まつ
+// =============================================================
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import type { CaughtBug } from '../types'
+import type { Card } from '../lib/cardGame/cards'
+import { deckCards, printedPhoto, type DeckChoice } from '../lib/cardGame/printed'
+import { DeckChip } from '../components/DeckPicker'
+import { PaperCard } from '../components/PaperCard'
+import { mainPhoto } from '../lib/storage'
+import { sfx } from '../lib/sound'
+import { addPoints } from '../lib/points'
+import { isWide, useViewport } from '../lib/viewport'
+import { orderColor } from './PageOnePage'
+import { AREA_NAME, BOARD_H, BOARD_W, BRANCH, FOREST_FIRST, GOAL, SQ_D, SQUARES, WATER_FIRST, progressOf, type SqType } from '../lib/sugoroku/board'
+import {
+  ROUNDS_PER_SEASON,
+  SEASONS,
+  SEASON_COLOR,
+  SEASON_HINT,
+  SEASON_NAME,
+  dice,
+  makeQuiz,
+  pick,
+  scoreOf,
+  skillOf,
+  spawnBug,
+  tierBonus,
+  type Quiz,
+  type ScoreLine,
+  type Season,
+  type Skill,
+} from '../lib/sugoroku/game'
+import './SugorokuPage.css'
+
+interface Props {
+  bugs: CaughtBug[]
+  deck: DeckChoice
+  onChangeDeck?: () => void
+}
+
+const asset = (p: string) => new URL(`sugoroku/${p}`, new URL(import.meta.env.BASE_URL, document.baseURI)).href
+const COLORS = ['red', 'blue', 'yellow', 'purple'] as const
+type PColor = (typeof COLORS)[number]
+const COLOR_HEX: Record<PColor, string> = { red: '#e0473f', blue: '#2f7de1', yellow: '#e9a90f', purple: '#8e44c9' }
+const CAGE_MAX = 12
+const SQ_NAME: Record<SqType, string> = {
+  sagasu: 'むしさがし',
+  quiz: 'クイズ',
+  battle: 'バトル',
+  teki: 'てき',
+  ame: 'あめ',
+  mitsu: 'みつ',
+  okuru: 'おくる',
+  kaze: 'かぜ',
+  kisetsu: 'きせつ',
+  plain: 'ふつう',
+  start: 'スタート',
+  goal: 'ゴール',
+}
+
+interface Player {
+  id: number
+  name: string
+  cpu: boolean
+  color: PColor
+  partner: Card
+  skill: Skill
+  usesLeft: number
+  pos: number
+  trail: number[] // とおった マス（もどる とき つかう）
+  cage: Card[]
+  pts: number
+  skip: number
+  done: boolean
+  place: number
+  lap: number // いま なんしゅうめ（0から）
+}
+interface Game {
+  players: Player[]
+  turn: number
+  round: number
+  season: Season
+  seasonStep: number
+  finish: number[]
+  log: string[]
+  laps: number
+  aborted?: boolean
+}
+// ゴールに ちかい ほど 大きい（しゅうも いれる）
+const prog = (p: Player) => p.lap * 100 + progressOf(p.pos)
+type Prompt =
+  | { kind: 'roll'; skill: boolean }
+  | { kind: 'branch' }
+  | { kind: 'catch'; bug: Card }
+  | { kind: 'quiz'; quiz: Quiz; title: string }
+  | { kind: 'give'; to: string }
+  | { kind: 'msg'; type?: SqType; title: string; text: string; card?: Card; tone?: 'good' | 'bad' }
+
+const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
+class Abort extends Error {}
+
+function shuffle<T>(xs: T[]): T[] {
+  const a = [...xs]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+
+// ---------- 小さい 虫カード（むしかご用） ----------
+function MiniBug({ c, photo }: { c: Card; photo?: string }) {
+  return (
+    <span className="sg-mini" style={{ ['--oc' as string]: orderColor(c.order) }} title={c.name}>
+      <span className="sg-mini-head">
+        {c.order.replace('目', '').slice(0, 4)} {c.hp}
+      </span>
+      <span className="sg-mini-photo" style={photo ? { backgroundImage: `url("${photo}")` } : undefined}>
+        {!photo && <em>{c.name.slice(0, 5)}</em>}
+      </span>
+      {c.tier !== 'N' && <b className="sg-mini-tier">{c.tier}</b>}
+    </span>
+  )
+}
+
+// ---------- サイコロ ----------
+const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] }
+function Die({ n, rolling, size = 64, color }: { n: number; rolling?: boolean; size?: number; color?: string }) {
+  return (
+    <span className={`sg-die${rolling ? ' rolling' : ''}`} style={{ width: size, height: size, borderColor: color }} aria-label={`サイコロ ${n}`}>
+      {Array.from({ length: 9 }, (_, i) => (
+        <i key={i} className={PIPS[n]?.includes(i) ? 'on' : ''} style={n === 1 && i === 4 ? { background: '#d2462a' } : undefined} />
+      ))}
+    </span>
+  )
+}
+
+// ---------- ボード ----------
+function Board({ w, season, players, focus }: { w: number; season: Season; players: Player[]; focus: number | null }) {
+  const k = w / BOARD_W
+  const h = BOARD_H * k
+  const d = SQ_D * k * 0.84
+  const pieceW = Math.max(26, w * 0.062)
+  const byPos = new Map<number, Player[]>()
+  for (const p of players) byPos.set(p.pos, [...(byPos.get(p.pos) ?? []), p])
+  return (
+    <div className="sg-board" style={{ width: w, height: h }}>
+      {SEASONS.map((s) => (
+        <img key={s} src={asset(`board-${s}.webp`)} alt="" className={`sg-board-img${s === season ? ' on' : ''}`} draggable={false} />
+      ))}
+      {SQUARES.filter((s) => s.type !== 'start' && s.type !== 'goal').map((s) => (
+        <img
+          key={s.i}
+          src={asset(`sq-${s.type}.webp`)}
+          alt={SQ_NAME[s.type]}
+          className={`sg-sq${focus === s.i ? ' focus' : ''}`}
+          style={{ left: s.x * k - d / 2, top: s.y * k - d / 2, width: d, height: d }}
+          draggable={false}
+        />
+      ))}
+      {players.map((p) => {
+        const s = SQUARES[p.pos]
+        const same = byPos.get(p.pos) ?? [p]
+        const idx = same.indexOf(p)
+        const off = (idx - (same.length - 1) / 2) * pieceW * 0.55
+        const style: CSSProperties = {
+          left: s.x * k - pieceW / 2 + off,
+          top: s.y * k - pieceW * 0.95 - (idx % 2) * pieceW * 0.12,
+          width: pieceW,
+          zIndex: 10 + Math.round(s.y) + idx,
+        }
+        return <img key={p.id} src={asset(`piece-${p.color}.webp`)} alt={p.name} className="sg-piece" style={style} draggable={false} />
+      })}
+    </div>
+  )
+}
+
+// =============================================================
+export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
+  const deck = useMemo(() => deckCards(deckChoice, bugs, 40), [deckChoice, bugs])
+  const photoByBug = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const b of bugs) m.set(b.id, mainPhoto(b))
+    return m
+  }, [bugs])
+  const photoOf = (c: Card) => printedPhoto(c) ?? photoByBug.get(c.bugId)
+  const vp = useViewport()
+  const wide = isWide(vp)
+
+  const [phase, setPhase] = useState<'setup' | 'play' | 'result'>('setup')
+  const [cpuN, setCpuN] = useState(3)
+  const [laps, setLaps] = useState(2)
+  const [cands, setCands] = useState<Card[]>(() => shuffle(deck).slice(0, 6))
+  const [partner, setPartner] = useState<Card | null>(null)
+  const [help, setHelp] = useState(false)
+  const [, setTick] = useState(0)
+  const bump = () => setTick((t) => t + 1)
+  const G = useRef<Game | null>(null)
+  const loop = useRef<Promise<void> | null>(null)
+  const [prompt, setPrompt] = useState<Prompt | null>(null)
+  const resolver = useRef<{ res: (v: string | number) => void; rej: (e: Error) => void } | null>(null)
+  const [die, setDie] = useState<{ n: number; rolling: boolean; who?: string; vs?: { a: number; b: number } }>({ n: 1, rolling: false })
+  const [focus, setFocus] = useState<number | null>(null)
+  const [results, setResults] = useState<{ p: Player; total: number; lines: ScoreLine[] }[] | null>(null)
+
+  // やめる・ページを はなれる：ループを とめる
+  function abort() {
+    if (G.current) G.current.aborted = true
+    resolver.current?.rej(new Abort())
+    resolver.current = null
+  }
+  useEffect(() => () => abort(), [])
+  // まつ（とちゅうで やめたら そこで おわる）
+  async function wait(ms: number) {
+    const gg = G.current
+    await sleep(ms)
+    if (!gg || gg.aborted || G.current !== gg) throw new Abort()
+  }
+  useEffect(() => setCands(shuffle(deck).slice(0, 6)), [deck])
+
+  const g = G.current
+  const me = g?.players[0]
+  const cur = g ? g.players[g.turn] : null
+
+  // 人が えらぶまで まつ
+  function ask<T extends string | number>(p: Prompt): Promise<T> {
+    if (!G.current || G.current.aborted) return Promise.reject(new Abort())
+    setPrompt(p)
+    return new Promise<T>((res, rej) => {
+      resolver.current = {
+        res: (v) => {
+          resolver.current = null
+          setPrompt(null)
+          res(v as T)
+        },
+        rej,
+      }
+    })
+  }
+  const answer = (v: string | number) => resolver.current?.res(v)
+
+  // おしらせ（人の ばんは 「つぎへ」、コンピューターは すこし まって つぎへ）
+  async function say(p: Player, m: Omit<Extract<Prompt, { kind: 'msg' }>, 'kind'>) {
+    if (!p.cpu) {
+      await ask({ kind: 'msg', ...m })
+      return
+    }
+    setPrompt({ kind: 'msg', ...m })
+    await wait(fast() ? 500 : 1300)
+    setPrompt(null)
+  }
+  const fast = () => !!G.current?.players[0].done
+  const stepMs = () => (fast() ? 110 : 230)
+
+  async function roll(who: string, color?: string): Promise<number> {
+    const n = dice()
+    setDie({ n: 1, rolling: true, who })
+    sfx.tap()
+    for (let i = 0; i < 7; i++) {
+      setDie({ n: dice(), rolling: true, who })
+      await wait(fast() ? 40 : 70)
+    }
+    setDie({ n, rolling: false, who })
+    void color
+    await wait(fast() ? 150 : 350)
+    return n
+  }
+
+  // ---------- うごく ----------
+  async function stepTo(p: Player, to: number) {
+    p.trail.push(p.pos)
+    p.pos = to
+    setFocus(to)
+    bump()
+    await wait(stepMs())
+  }
+  async function chooseBranch(p: Player): Promise<number> {
+    if (p.cpu) {
+      // むしかごが すくない ときは みずべ、おくれている ときは もり
+      const behind = G.current!.players.some((o) => o !== p && prog(o) > prog(p) + 3)
+      return behind || Math.random() < 0.35 ? FOREST_FIRST : WATER_FIRST
+    }
+    const r = await ask<string>({ kind: 'branch' })
+    return r === 'forest' ? FOREST_FIRST : WATER_FIRST
+  }
+  async function move(p: Player, steps: number) {
+    const before = prog(p)
+    for (let s = 0; s < steps && p.pos !== GOAL; s++) {
+      const sq = SQUARES[p.pos]
+      const to = sq.i === BRANCH ? await chooseBranch(p) : sq.next[0]
+      await stepTo(p, to)
+    }
+    // カマキリ：おいこした 人
+    if (p.skill.id === 'kama') {
+      const after = prog(p)
+      const n = G.current!.players.filter((o) => o !== p && !o.done && prog(o) >= before && prog(o) < after).length
+      if (n) {
+        p.pts += n
+        await say(p, { title: 'かま！', text: `${n}人 おいこして ＋${n}てん`, tone: 'good' })
+      }
+    }
+  }
+  async function back(p: Player, n: number) {
+    for (let s = 0; s < n && p.trail.length; s++) {
+      p.pos = p.trail.pop() as number
+      setFocus(p.pos)
+      bump()
+      await wait(stepMs())
+    }
+  }
+
+  // ---------- きせつ ----------
+  async function nextSeason(p: Player | null, why: string) {
+    const gg = G.current!
+    gg.season = SEASONS[(SEASONS.indexOf(gg.season) + 1) % 4]
+    bump()
+    sfx.badge()
+    const who = p ?? gg.players[0]
+    await say(p ?? { ...who, cpu: true }, { type: 'kisetsu', title: `${SEASON_NAME[gg.season]}に なった！`, text: `${why}${SEASON_HINT[gg.season]}`, tone: 'good' })
+  }
+
+  // ---------- マスの できごと ----------
+  async function catchBug(p: Player, bug: Card): Promise<boolean> {
+    let how: string
+    if (p.cpu) how = Math.random() < 0.5 ? 'dice' : 'quiz'
+    else how = await ask<string>({ kind: 'catch', bug })
+    if (how === 'pass') return false
+    if (how === 'quiz') {
+      const quiz = makeQuiz(deck, bug)
+      let ok: boolean
+      if (p.cpu) {
+        setPrompt({ kind: 'quiz', quiz, title: `${p.name}の クイズ` })
+        await wait(fast() ? 400 : 1200)
+        setPrompt(null)
+        ok = Math.random() < 0.65
+      } else {
+        const a = await ask<number>({ kind: 'quiz', quiz, title: 'クイズで つかまえる' })
+        ok = a === quiz.answer
+        if (ok) sfx.correct()
+        else sfx.wrong()
+      }
+      return ok
+    }
+    // サイコロしょうぶ
+    const a = (await roll(p.name)) + (p.skill.id === 'nebari' ? 1 : 0) + (p.partner.speed >= bug.speed ? 1 : 0)
+    const b = (await roll(bug.name)) + tierBonus(bug)
+    setDie((d) => ({ ...d, vs: { a, b } }))
+    await wait(fast() ? 200 : 600)
+    setDie((d) => ({ ...d, vs: undefined }))
+    return a >= b
+  }
+
+  async function land(p: Player, depth = 0) {
+    const gg = G.current!
+    const sq = SQUARES[p.pos]
+    setFocus(sq.i)
+    switch (sq.type) {
+      case 'sagasu': {
+        if (p.cage.length >= CAGE_MAX) {
+          await say(p, { type: 'sagasu', title: 'むしかごが いっぱい', text: 'もう 入らないよ' })
+          break
+        }
+        const bug = spawnBug(deck, sq.area, gg.season)
+        if (!bug) {
+          await say(p, { type: 'sagasu', title: 'みつからなかった…', text: gg.season === 'winter' ? '虫たちは ふゆごもり ちゅう。たまごや さなぎで ねむっているよ' : 'にげられちゃった' })
+          break
+        }
+        sfx.discover()
+        if (p.cpu) await say(p, { type: 'sagasu', title: `${AREA_NAME[sq.area]}で 虫を みつけた！`, text: `${bug.name}が でた！`, card: bug })
+        const ok = await catchBug(p, bug)
+        if (ok) {
+          p.cage.push(bug)
+          bump()
+          sfx.correct()
+          await say(p, { type: 'sagasu', title: 'つかまえた！', text: `${bug.name}を むしかごに 入れた`, card: bug, tone: 'good' })
+        } else await say(p, { type: 'sagasu', title: 'にげられた…', text: `${bug.name}は どこかへ いっちゃった`, card: bug, tone: 'bad' })
+        break
+      }
+      case 'quiz': {
+        const quiz = makeQuiz(deck)
+        let ok: boolean
+        if (p.cpu) {
+          setPrompt({ kind: 'quiz', quiz, title: `${p.name}の クイズ` })
+          await wait(fast() ? 400 : 1300)
+          setPrompt(null)
+          ok = Math.random() < 0.65
+        } else {
+          ok = (await ask<number>({ kind: 'quiz', quiz, title: 'むしクイズ！' })) === quiz.answer
+        }
+        if (ok) {
+          p.pts += 2
+          sfx.correct()
+        } else sfx.wrong()
+        await say(p, {
+          type: 'quiz',
+          title: ok ? 'せいかい！ ＋2てん' : 'ざんねん…',
+          text: `こたえは「${quiz.choices[quiz.answer]}」`,
+          tone: ok ? 'good' : 'bad',
+        })
+        break
+      }
+      case 'battle': {
+        const foe = spawnBug(deck, sq.area, 'summer') ?? pick(deck)
+        sfx.battleStart()
+        await say(p, { type: 'battle', title: 'バトル！', text: `${foe.name}が しょうぶを いどんできた！`, card: foe })
+        const a = (await roll(p.name)) + tierBonus(p.partner) + (p.skill.id === 'nebari' ? 1 : 0)
+        const b = (await roll(foe.name)) + tierBonus(foe)
+        setDie((d) => ({ ...d, vs: { a, b } }))
+        await wait(fast() ? 200 : 700)
+        setDie((d) => ({ ...d, vs: undefined }))
+        if (a >= b) {
+          p.pts += 3
+          sfx.hit()
+          await say(p, { type: 'battle', title: 'かった！ ＋3てん', text: `${p.partner.name}の かち！（${a} たい ${b}）`, tone: 'good' })
+        } else {
+          sfx.lose()
+          await say(p, { type: 'battle', title: 'まけた… 2マス もどる', text: `${foe.name}の かち（${a} たい ${b}）`, tone: 'bad' })
+          await back(p, 2)
+        }
+        break
+      }
+      case 'teki': {
+        if (p.skill.id === 'katai') {
+          await say(p, { type: 'teki', title: 'てきが きた！ でも…', text: 'かたいからだで へっちゃら！', tone: 'good' })
+        } else if (p.skill.id === 'hirahira') {
+          await say(p, { type: 'teki', title: 'てきが きた！ でも…', text: 'ひらひら かわして 1マス すすむ', tone: 'good' })
+          await move(p, 1)
+        } else {
+          sfx.wrong()
+          await say(p, { type: 'teki', title: 'てきに おいかけられた！', text: '3マス もどる', tone: 'bad' })
+          await back(p, 3)
+        }
+        break
+      }
+      case 'ame': {
+        if (p.skill.id === 'hirahira') {
+          await say(p, { type: 'ame', title: 'あめが ふってきた！ でも…', text: 'ひらひら はっぱの したへ 1マス すすむ', tone: 'good' })
+          await move(p, 1)
+        } else {
+          p.skip = 1
+          await say(p, { type: 'ame', title: 'あめが ふってきた', text: 'つぎの ばんは 1かい やすみ', tone: 'bad' })
+        }
+        break
+      }
+      case 'mitsu': {
+        if (depth > 0) break
+        await say(p, { type: 'mitsu', title: 'じゅえきを みつけた！', text: 'げんきが でて もう1かい サイコロ', tone: 'good' })
+        const n = await roll(p.name)
+        await move(p, n)
+        if (p.pos !== GOAL) await land(p, depth + 1)
+        break
+      }
+      case 'okuru': {
+        const others = gg.players.filter((o) => o !== p)
+        if (p.cage.length) {
+          const to = [...others].sort((x, y) => x.cage.length - y.cage.length)[0]
+          let idx: number
+          if (p.cpu) idx = p.cage.reduce((bi, c, i, a) => (c.hp < a[bi].hp ? i : bi), 0)
+          else idx = await ask<number>({ kind: 'give', to: to.name })
+          const [c] = p.cage.splice(idx, 1)
+          to.cage.push(c)
+          p.pts += 2
+          bump()
+          sfx.gift()
+          await say(p, { type: 'okuru', title: 'プレゼント！ ＋2てん', text: `${to.name}に ${c.name}を あげた`, card: c, tone: 'good' })
+        } else {
+          const from = [...others].sort((x, y) => y.cage.length - x.cage.length)[0]
+          if (from?.cage.length) {
+            const c = from.cage.splice(Math.floor(Math.random() * from.cage.length), 1)[0]
+            p.cage.push(c)
+            bump()
+            sfx.gift()
+            await say(p, { type: 'okuru', title: 'プレゼントを もらった！', text: `${from.name}から ${c.name}を もらった`, card: c, tone: 'good' })
+          } else await say(p, { type: 'okuru', title: 'おくりもの', text: 'まだ だれも 虫を もっていない' })
+        }
+        break
+      }
+      case 'kaze': {
+        await say(p, { type: 'kaze', title: 'かぜに のった！', text: '4マス すすむ', tone: 'good' })
+        await move(p, 4)
+        break
+      }
+      case 'kisetsu':
+        await nextSeason(p, '')
+        break
+      default:
+        break
+    }
+  }
+
+  // ---------- 1人の ばん ----------
+  async function turn(p: Player) {
+    const gg = G.current!
+    if (p.done) return
+    setFocus(p.pos)
+    if (p.skip > 0) {
+      p.skip--
+      await say(p, { type: 'ame', title: `${p.name}は おやすみ`, text: 'あまやどり ちゅう…' })
+      return
+    }
+    let boost: 'suisui' | 'jump' | null = null
+    const active = p.skill.uses > 0
+    if (!p.cpu) {
+      for (;;) {
+        const r = await ask<string>({ kind: 'roll', skill: active && p.usesLeft > 0 && !boost })
+        if (r === 'skill') {
+          p.usesLeft--
+          if (p.skill.id === 'chikutto') await chikutto(p)
+          else boost = p.skill.id as 'suisui' | 'jump'
+          bump()
+          continue
+        }
+        break
+      }
+    } else {
+      await wait(fast() ? 150 : 500)
+      if (active && p.usesLeft > 0) {
+        if (p.skill.id === 'chikutto' && gg.players.some((o) => o !== p && !o.done && prog(o) > prog(p))) {
+          p.usesLeft--
+          await chikutto(p)
+        } else if (p.skill.id === 'suisui' && Math.random() < 0.4) {
+          p.usesLeft--
+          boost = 'suisui'
+        }
+      }
+    }
+    let n = await roll(p.name)
+    if (p.cpu && p.skill.id === 'jump' && p.usesLeft > 0 && n >= 4) {
+      p.usesLeft--
+      boost = 'jump'
+    }
+    if (boost === 'suisui') n += 2
+    if (boost === 'jump') n *= 2
+    if (boost) await say(p, { title: boost === 'suisui' ? 'すいすい！' : 'ジャンプ！', text: `${n}マス すすむ`, tone: 'good' })
+    await move(p, n)
+    if (p.pos === GOAL && p.lap < gg.laps - 1) {
+      // 1しゅうめ おわり：大木で ひとやすみ して スタートへ
+      p.lap++
+      p.pts += 2
+      sfx.badge()
+      await say(p, { type: 'goal', title: `${p.name} 大木に とうちゃく！ ＋2てん`, text: `${p.lap + 1}しゅうめへ！ スタートから もういちど 森を めぐろう`, tone: 'good' })
+      p.pos = 0
+      p.trail = []
+      setFocus(0)
+      bump()
+      return
+    }
+    if (p.pos === GOAL) {
+      p.done = true
+      p.place = gg.finish.length
+      gg.finish.push(p.id)
+      sfx.win()
+      await say(p, { type: 'goal', title: `${p.name} ゴール！`, text: `${p.place + 1}ばんで ちょうむしの 大木に ついた！`, tone: 'good' })
+      return
+    }
+    await land(p)
+  }
+  async function chikutto(p: Player) {
+    const gg = G.current!
+    const top = gg.players.filter((o) => o !== p && !o.done).sort((a, b) => prog(b) - prog(a))[0]
+    if (!top) return
+    top.skip = Math.max(top.skip, 1)
+    sfx.hit()
+    await say(p, { title: 'ちくっ！', text: `${top.name}は つぎの ばん おやすみ`, tone: 'good' })
+  }
+
+  // ---------- ゲーム ぜんたい ----------
+  async function run() {
+    try {
+      await play()
+    } catch (e) {
+      if (!(e instanceof Abort)) throw e
+    }
+  }
+  async function play() {
+    const gg = G.current!
+    while (gg.players.some((p) => !p.done) && gg.round <= 40 * gg.laps) {
+      const p = gg.players[gg.turn]
+      await turn(p)
+      // つぎの 人
+      gg.turn = (gg.turn + 1) % gg.players.length
+      if (gg.turn === 0) {
+        gg.round++
+        gg.seasonStep++
+        if (gg.seasonStep >= ROUNDS_PER_SEASON && gg.players.some((x) => !x.done)) {
+          gg.seasonStep = 0
+          await nextSeason(null, 'じかんが たって ')
+        }
+      }
+      bump()
+    }
+    // まだ ゴールして いない 人は すすみぐあいの じゅん
+    for (const p of [...gg.players].filter((x) => !x.done).sort((a, b) => prog(b) - prog(a))) {
+      p.place = gg.finish.length
+      gg.finish.push(p.id)
+    }
+    const res = gg.players
+      .map((p) => ({ p, ...scoreOf(p.cage, p.place, p.pts) }))
+      .sort((a, b) => b.total - a.total || a.p.place - b.p.place)
+    setResults(res)
+    const iWin = res[0].p.id === 0
+    addPoints(iWin ? 10 : 5)
+    if (iWin) sfx.win()
+    else sfx.lose()
+    setPhase('result')
+  }
+
+  async function start() {
+    if (!partner) return
+    if (loop.current) await loop.current // まえの ゲームが とまるのを まつ
+    sfx.battleStart()
+    const names = ['あなた', 'CPU 1', 'CPU 2', 'CPU 3']
+    const used = new Set([partner.bugId])
+    const players: Player[] = [partner, ...Array.from({ length: cpuN }, () => null)].map((c, i) => {
+      let pc = c
+      if (!pc) {
+        pc = shuffle(deck).find((x) => !used.has(x.bugId)) ?? pick(deck)
+        used.add(pc.bugId)
+      }
+      const skill = skillOf(pc.order)
+      return {
+        id: i,
+        name: names[i],
+        cpu: i > 0,
+        color: COLORS[i],
+        partner: pc,
+        skill,
+        usesLeft: skill.uses,
+        pos: 0,
+        trail: [],
+        cage: [],
+        pts: 0,
+        skip: 0,
+        done: false,
+        place: 0,
+        lap: 0,
+      }
+    })
+    G.current = { players, turn: 0, round: 1, season: 'spring', seasonStep: 0, finish: [], log: [], laps }
+    setResults(null)
+    setPhase('play')
+    await sleep(400)
+    const l = run()
+    loop.current = l
+    await l
+    if (loop.current === l) loop.current = null
+  }
+  function quit() {
+    abort()
+    setPrompt(null)
+    setPhase('setup')
+  }
+
+  // ---------------- じゅんび ----------------
+  if (phase === 'setup') {
+    return (
+      <div className="sg-setup">
+        <DeckChip deck={deckChoice} onChange={onChangeDeck} />
+        <section className="sg-box">
+          <h3>ながさ</h3>
+          <div className="sg-seg">
+            {[
+              [1, '1しゅう', 'やく 15ふん'],
+              [2, '2しゅう', 'やく 30ぷん'],
+            ].map(([n, label, sub]) => (
+              <button key={n} type="button" className={laps === n ? 'on' : ''} onClick={() => (sfx.tap(), setLaps(n as number))}>
+                {label}
+                <small className="sg-seg-sub">{sub}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="sg-box">
+          <h3>コンピューターの 人数</h3>
+          <div className="sg-seg">
+            {[1, 2, 3].map((n) => (
+              <button key={n} type="button" className={cpuN === n ? 'on' : ''} onClick={() => (sfx.tap(), setCpuN(n))}>
+                {n}人
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="sg-box">
+          <h3>
+            あいぼうの 虫を えらぼう
+            <button type="button" className="sg-link" onClick={() => (sfx.tap(), setCands(shuffle(deck).slice(0, 6)), setPartner(null))}>
+              🔄 ほかの 虫
+            </button>
+          </h3>
+          <div className="sg-cands">
+            {cands.map((c) => {
+              const sk = skillOf(c.order)
+              return (
+                <button key={c.key} type="button" className={`sg-cand${partner?.key === c.key ? ' on' : ''}`} onClick={() => (sfx.tap(), setPartner(c))}>
+                  <PaperCard card={c} photo={photoOf(c)} width={wide ? 132 : 104} />
+                  <span className="sg-skill">
+                    <b>{sk.name}</b>
+                    {sk.desc}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+        <button className="btn btn-primary sg-start" disabled={!partner} onClick={() => void start()}>
+          {partner ? `${partner.name}と しゅっぱつ！` : 'あいぼうを えらんでね'}
+        </button>
+        <button className="btn btn-ghost sg-help-btn" onClick={() => (sfx.tap(), setHelp(true))}>
+          📖 あそびかた
+        </button>
+        {help && <Help onClose={() => setHelp(false)} />}
+      </div>
+    )
+  }
+
+  // ---------------- けっか ----------------
+  if (phase === 'result' && results) {
+    return (
+      <div className="sg-result">
+        <h2>🏆 けっか はっぴょう</h2>
+        <ol className="sg-rank">
+          {results.map((r, i) => (
+            <li key={r.p.id} className={r.p.id === 0 ? 'me' : ''}>
+              <div className="sg-rank-head">
+                <span className="sg-rank-no">{i + 1}</span>
+                <img src={asset(`piece-${r.p.color}.webp`)} alt="" />
+                <b>{r.p.name}</b>
+                <span className="sg-rank-total">{r.total}てん</span>
+              </div>
+              <ul>
+                {r.lines.map((l, j) => (
+                  <li key={j}>
+                    {l.label}
+                    <span>＋{l.pts}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="sg-cage-row">
+                {r.p.cage.map((c, j) => (
+                  <MiniBug key={j} c={c} photo={photoOf(c)} />
+                ))}
+              </div>
+            </li>
+          ))}
+        </ol>
+        <p className="sg-get">🎁 虫ポイント ＋{results[0].p.id === 0 ? 10 : 5}</p>
+        <div className="sg-result-btns">
+          <button className="btn btn-primary" onClick={() => setPhase('setup')}>
+            もういちど
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (!g || !me || !cur) return null
+
+  // ---------------- あそぶ ----------------
+  const boardW = wide ? Math.min(vp.h - 24, (Math.min(vp.w, 1040) - 48) * 0.62) : Math.min(vp.w - 24, 600)
+  const myTurn = cur === me
+  const promptView = renderPrompt()
+
+  return (
+    <div className={`sg-table${wide ? ' wide' : ''}`}>
+      <div className="sg-left">
+        <Board w={boardW} season={g.season} players={g.players} focus={focus} />
+      </div>
+      <div className="sg-right">
+        <div className="sg-bar">
+          <button className="btn btn-ghost sg-mini-btn" onClick={quit}>
+            ←やめる
+          </button>
+          <span className="sg-seasons">
+            {SEASONS.map((s) => (
+              <span key={s} className={s === g.season ? 'on' : ''} style={s === g.season ? { background: SEASON_COLOR[s] } : undefined}>
+                {SEASON_NAME[s]}
+              </span>
+            ))}
+          </span>
+          <button className="btn btn-ghost sg-mini-btn" onClick={() => (sfx.tap(), setHelp(true))} aria-label="あそびかた">
+            ❓
+          </button>
+        </div>
+        <ul className="sg-players">
+          {g.players.map((p) => (
+            <li key={p.id} className={p === cur ? 'cur' : ''}>
+              <img src={asset(`piece-${p.color}.webp`)} alt="" />
+              <span className="sg-pname">
+                <b>{p.name}</b>
+                <small>
+                  {p.partner.name}・{p.skill.name}
+                  {p.skill.uses > 0 && `（あと${p.usesLeft}）`}
+                </small>
+              </span>
+              <span className="sg-pstat">
+                {p.done ? `ゴール ${p.place + 1}ばん` : p.skip ? 'おやすみ' : g.laps > 1 ? `${p.lap + 1}しゅうめ` : ''}
+                <b>🐛{p.cage.length}</b>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="sg-event">{promptView}</div>
+        <div className="sg-dice-row">
+          <Die n={die.n} rolling={die.rolling} color={COLOR_HEX[cur.color]} />
+          <span className="sg-dice-who">
+            {die.vs ? (
+              <>
+                <b>{die.vs.a}</b> たい <b>{die.vs.b}</b>
+              </>
+            ) : (
+              <>
+                {cur.name}の ばん
+                <small>{myTurn ? '' : 'まってね…'}</small>
+              </>
+            )}
+          </span>
+        </div>
+        <div className="sg-cage">
+          <div className="sg-cage-title">
+            あなたの むしかご
+            <span>
+              {me.cage.length} / {CAGE_MAX}
+            </span>
+          </div>
+          <div className="sg-cage-row">
+            {me.cage.length ? me.cage.map((c, i) => <MiniBug key={i} c={c} photo={photoOf(c)} />) : <em className="sg-empty">まだ からっぽ</em>}
+          </div>
+        </div>
+      </div>
+      {help && <Help onClose={() => setHelp(false)} />}
+    </div>
+  )
+
+  // ---------- できごとの ひょうじ ----------
+  function renderPrompt(): ReactNode {
+    const p = prompt
+    if (!p) return <p className="sg-wait">…</p>
+    if (p.kind === 'roll')
+      return (
+        <div className="sg-ev">
+          <p className="sg-ev-title">あなたの ばん！</p>
+          <div className="sg-btns">
+            <button className="btn btn-primary sg-big" onClick={() => answer('roll')}>
+              🎲 サイコロを ふる
+            </button>
+            {p.skill && (
+              <button className="btn btn-ghost" onClick={() => (sfx.tap(), answer('skill'))}>
+                ✨ {me!.skill.name}を つかう
+              </button>
+            )}
+          </div>
+        </div>
+      )
+    if (p.kind === 'branch')
+      return (
+        <div className="sg-ev">
+          <p className="sg-ev-title">わかれみち！ どっちに いく？</p>
+          <div className="sg-btns col">
+            <button className="btn sg-choice danger" onClick={() => (sfx.tap(), answer('forest'))}>
+              ⚠️ あぶない ちかみち（もり）
+              <small>みじかいけど てきや バトルが おおい</small>
+            </button>
+            <button className="btn sg-choice safe" onClick={() => (sfx.tap(), answer('water'))}>
+              🍃 あんぜんな とおまわり（みずべ）
+              <small>ながいけど 虫が たくさん</small>
+            </button>
+          </div>
+        </div>
+      )
+    if (p.kind === 'catch')
+      return (
+        <div className="sg-ev">
+          <EvHead type="sagasu" title="虫を みつけた！" />
+          <div className="sg-ev-card">
+            <PaperCard card={p.bug} photo={photoOf(p.bug)} width={wide ? 120 : 110} />
+            <p>
+              <b>{p.bug.name}</b>
+              <br />
+              どうやって つかまえる？
+            </p>
+          </div>
+          <div className="sg-btns">
+            <button className="btn sg-choice safe" onClick={() => (sfx.tap(), answer('dice'))}>
+              🎲 サイコロで しょうぶ
+            </button>
+            <button className="btn sg-choice quiz" onClick={() => (sfx.tap(), answer('quiz'))}>
+              ❓ クイズで つかまえる
+            </button>
+          </div>
+        </div>
+      )
+    if (p.kind === 'quiz')
+      return (
+        <div className="sg-ev">
+          <EvHead type="quiz" title={p.title} />
+          <p className="sg-q">{p.quiz.q}</p>
+          {p.quiz.cards.length > 1 && (
+            <div className="sg-q-cards">
+              {p.quiz.cards.map((c) => (
+                <span key={c.key} className="sg-q-tile">
+                  <span style={photoOf(c) ? { backgroundImage: `url("${photoOf(c)}")` } : undefined} />
+                  {c.name}
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="sg-btns col">
+            {p.quiz.choices.map((ch, i) => (
+              <button key={i} className="btn sg-choice quiz" disabled={!myTurn} onClick={() => answer(i)}>
+                {ch}
+              </button>
+            ))}
+          </div>
+        </div>
+      )
+    if (p.kind === 'give')
+      return (
+        <div className="sg-ev">
+          <EvHead type="okuru" title={`${p.to}に 虫を 1ぴき プレゼント`} />
+          <p className="sg-ev-text">あげる 虫を えらんでね（＋2てん）</p>
+          <div className="sg-cage-row pick">
+            {me!.cage.map((c, i) => (
+              <button key={i} type="button" className="sg-pick" onClick={() => (sfx.tap(), answer(i))}>
+                <MiniBug c={c} photo={photoOf(c)} />
+              </button>
+            ))}
+          </div>
+        </div>
+      )
+    // msg
+    return (
+      <div className={`sg-ev ${p.tone ?? ''}`}>
+        {p.type ? <EvHead type={p.type} title={p.title} /> : <p className="sg-ev-title">{p.title}</p>}
+        {p.card ? (
+          <div className="sg-ev-card">
+            <PaperCard card={p.card} photo={photoOf(p.card)} width={wide ? 110 : 100} />
+            <p>{p.text}</p>
+          </div>
+        ) : (
+          <p className="sg-ev-text">{p.text}</p>
+        )}
+        {myTurn && resolver.current && (
+          <div className="sg-btns">
+            <button className="btn btn-primary" onClick={() => (sfx.tap(), answer('ok'))}>
+              つぎへ
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
+}
+
+function EvHead({ type, title }: { type: SqType; title: string }) {
+  return (
+    <div className="sg-ev-head">
+      <img src={asset(`sq-${type}.webp`)} alt="" />
+      <p className="sg-ev-title">{title}</p>
+    </div>
+  )
+}
+
+function Help({ onClose }: { onClose: () => void }) {
+  const rows: [SqType, string][] = [
+    ['sagasu', 'むしさがし：その ばしょの 虫が でる。サイコロ か クイズで つかまえる'],
+    ['quiz', 'クイズ：せいかいで ＋2てん'],
+    ['battle', 'バトル：かつと ＋3てん、まけると 2マス もどる'],
+    ['teki', 'てき：3マス もどる'],
+    ['ame', 'あめ：1かい やすみ'],
+    ['mitsu', 'みつ：もう1かい サイコロ'],
+    ['okuru', 'おくる：虫を 1ぴき あげて ＋2てん（もっていなければ もらえる）'],
+    ['kaze', 'かぜ：4マス すすむ'],
+    ['kisetsu', 'きせつ：きせつが かわる（でる 虫も かわる）'],
+    ['plain', 'ふつう：なにも おきない'],
+  ]
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal sg-help" onClick={(e) => e.stopPropagation()}>
+        <button className="modal-close" onClick={onClose} aria-label="とじる">
+          ✕
+        </button>
+        <h3>📖 ちょうむしすごろくの あそびかた</h3>
+        <ol>
+          <li>あいぼうの 虫を えらぶ。目ごとに とくいわざが あるよ。</li>
+          <li>サイコロを ふって すすむ。わかれみちでは みちを えらぶ。</li>
+          <li>とまった マスで いろいろな ことが おきる。虫を つかまえて むしかごへ！</li>
+          <li>3かい まわるごとに きせつが かわる。きせつで でる 虫が かわるよ。</li>
+          <li>「2しゅう」の ときは、大木に ついたら スタートに もどって もう1しゅう。みんなが ゴールしたら てんすう はっぴょう。</li>
+        </ol>
+        <h4>マス</h4>
+        <ul className="sg-help-sq">
+          {rows.map(([t, d]) => (
+            <li key={t}>
+              <img src={asset(`sq-${t}.webp`)} alt="" />
+              {d}
+            </li>
+          ))}
+        </ul>
+        <h4>てんすう</h4>
+        <p>虫 1ぴき 1てん（R 2てん・SR/UR 3てん）／おなじ目 3びき ＋3・5ひき ＋6／いろいろな目 4しゅるい ＋4／ちょうむしワン ＋5／ゴール 1ばん ＋5・2ばん ＋3・3ばん ＋1</p>
+      </div>
+    </div>
+  )
+}
