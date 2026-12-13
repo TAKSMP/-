@@ -20,7 +20,9 @@ let master: GainNode | null = null
 const buffers = new Map<string, AudioBuffer>()
 const loading = new Map<string, Promise<AudioBuffer | null>>()
 let wanted: Bgm = null
-let current: { name: Bgm; src: AudioBufferSourceNode; gain: GainNode } | null = null
+let current: { name: Bgm; src: AudioBufferSourceNode; gain: GainNode; at: number; from: number; ls: number; le: number } | null = null
+// とめた ところから つづきを ながす（きょくごとに おぼえる）
+const resumeAt = new Map<string, number>()
 let muted = (() => {
   try {
     return localStorage.getItem(MUTE_KEY) === '1'
@@ -102,6 +104,8 @@ async function apply() {
     const old = current
     current = null
     const t = c.currentTime
+    const len = old.le - old.ls
+    if (old.name && len > 0) resumeAt.set(old.name, (old.from - old.ls + (t - old.at)) % len)
     old.gain.gain.cancelScheduledValues(t)
     old.gain.gain.setValueAtTime(old.gain.gain.value, t)
     old.gain.gain.linearRampToValueAtTime(0, t + FADE)
@@ -121,8 +125,9 @@ async function apply() {
   gain.gain.setValueAtTime(0, t)
   gain.gain.linearRampToValueAtTime(BGM_VOLUME, t + FADE)
   src.connect(gain).connect(master)
-  src.start(t, ls)
-  current = { name, src, gain }
+  const from = ls + (resumeAt.get(name) ?? 0)
+  src.start(t, from)
+  current = { name, src, gain, at: t, from, ls, le }
 }
 
 export function setBgm(name: Bgm) {

@@ -1,6 +1,7 @@
 // =============================================================
 //  すごろく：きせつ・虫さがし・クイズ・とくいわざ・てんすう
 // =============================================================
+import { KENTEI } from '../../data/kentei'
 import type { Card } from '../cardGame/cards'
 import type { Area } from './board'
 
@@ -17,7 +18,7 @@ export const SEASON_HINT: Record<Season, string> = {
 export const ROUNDS_PER_SEASON = 3
 
 export const rand = (n: number) => Math.floor(Math.random() * n)
-export const pick = <T,>(xs: T[]): T => xs[rand(xs.length)]
+export const pick = <T>(xs: T[]): T => xs[rand(xs.length)]
 export const dice = () => 1 + rand(6)
 
 // ---------- エリアに すむ 虫 ----------
@@ -70,6 +71,22 @@ export interface Quiz {
   cards: Card[]
   choices: string[]
   answer: number
+  ruby?: boolean // {漢字|よみ} の ふりがな つき（昆虫検定）
+  tag?: string
+}
+
+// 昆虫検定（初級・中級）から 1もん
+export function makeKenteiQuiz(): Quiz {
+  const level = Math.random() < 0.5 ? 'beginner' : 'intermediate'
+  const q = pick(KENTEI[level])
+  return {
+    q: q.q,
+    cards: [],
+    choices: [...q.choices],
+    answer: q.answer,
+    ruby: true,
+    tag: level === 'beginner' ? '昆虫検定 初級' : '昆虫検定 中級',
+  }
 }
 export function makeQuiz(deck: Card[], about?: Card): Quiz {
   const c = about ?? pick(deck)

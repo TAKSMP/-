@@ -1268,3 +1268,20 @@
   background: #c98b52;
   color: #fff;
 }
+.sg-q-tag {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #2f6fb5;
+}
+.sg-q rt,
+.sg-choice rt {
+  font-size: 0.5em;
+  font-weight: 700;
+}
+.sg-q {
+  line-height: 1.8;
+}
+.sg-choice.quiz {
+  line-height: 1.7;
+}

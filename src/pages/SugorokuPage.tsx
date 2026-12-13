@@ -37,6 +37,7 @@ import {
   SEASON_NAME,
   dice,
   makeQuiz,
+  makeKenteiQuiz,
   pick,
   scoreOf,
   skillOf,
@@ -49,6 +50,7 @@ import {
 } from '../lib/sugoroku/game'
 import { BATTLE_KINDS, BattleOverlay, type BattleKind, type Fighter } from './SugorokuBattle'
 import { DuelOverlay } from './SugorokuDuel'
+import { Ruby, plainText } from '../components/Ruby'
 import { CharGrid, SLOT_COLORS, SLOT_HEX, SugorokuSelect, type SelSlot, type SlotColor } from './SugorokuSelect'
 import { CHARACTERS, charCard, charOf, charSkill, charToken, preloadCharacterAssets, type CharId } from '../lib/sugoroku/characters'
 import { isBgmMuted, onBgmMutedChange, setBgm, setBgmMuted } from '../lib/bgm'
@@ -187,6 +189,7 @@ interface View {
   battle: { to: string; n: number; me: Fighter; foe: Fighter; pvp?: { seed: number; kind: BattleKind; b: string } } | null
   results: { p: Player; total: number; lines: ScoreLine[] }[] | null
   phase: 'play' | 'result'
+  ev?: number
 }
 const DEFAULT_ANSWER: Record<string, string | number> = {
   stop: 'ok',
@@ -371,6 +374,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const pending = useRef(new Map<string, { kind: string; res: (v: string | number) => void; rej: (e: Error) => void }>())
   const [answered, setAnswered] = useState(-1)
   const [netBattle, setNetBattle] = useState<View['battle']>(null)
+  const [eventOn, setEventOn] = useState(0) // マスの できごと ちゅう（BGM）
   // ふたりで あそぶ バトル（はじまったら おわるまで ひらいておく）
   const [duel, setDuel] = useState<View['battle']>(null)
   const [duelDone, setDuelDone] = useState(-1)
@@ -398,6 +402,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     setBattle(null)
     setNetBattle(null)
     setDuel(null)
+    setEventOn(0)
   }
   useEffect(() => () => abort(), [])
   // まつ（とちゅうで やめたら そこで おわる）
@@ -592,16 +597,20 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     else how = await ask<string>({ kind: 'catch', bug }, p)
     if (how === 'pass') return false
     if (how === 'quiz') {
-      const quiz = makeQuiz(deck, bug)
+      // 昆虫検定（初級・中級）から ランダム
+      const quiz = makeKenteiQuiz()
       let ok: boolean
       if (p.cpu) {
         await cpuQuiz(p, quiz)
-        ok = Math.random() < 0.65
+        ok = Math.random() < 0.6
       } else {
         const a = await ask<number>({ kind: 'quiz', quiz, title: 'クイズで つかまえる' }, p)
         ok = a === quiz.answer
         if (ok) sfx.correct()
-        else sfx.wrong()
+        else {
+          sfx.wrong()
+          await say(p, { type: 'quiz', title: 'ざんねん…', text: `こたえは「${plainText(quiz.choices[quiz.answer])}」`, tone: 'bad' })
+        }
       }
       return ok
     }
@@ -679,7 +688,19 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     return humanIsP ? w : !w
   }
 
+  // マスの できごと ちゅうは BGM（ふつうの マスは なし）
   async function land(p: Player, depth = 0) {
+    const sq0 = SQUARES[p.pos]
+    const rival0 = G.current!.players.some((o) => o !== p && !o.done && o.pos === p.pos && p.pos !== 0)
+    const on = sq0.type !== 'plain' || rival0
+    if (on) setEventOn((n) => n + 1)
+    try {
+      await landInner(p, depth)
+    } finally {
+      if (on) setEventOn((n) => Math.max(0, n - 1))
+    }
+  }
+  async function landInner(p: Player, depth = 0) {
     const gg = G.current!
     const sq = SQUARES[p.pos]
     setFocus(sq.i)
@@ -1120,6 +1141,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     setDie(v.die)
     setFocus(v.focus)
     setNetBattle(v.battle)
+    setEventOn(v.ev ?? 0)
     setResults(v.results)
     if (v.phase === 'result' && v.results && !gotPoints.current) {
       gotPoints.current = true
@@ -1138,7 +1160,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   useEffect(() => {
     const n = netRef.current
     if (!n?.host || !G.current || (phase !== 'play' && phase !== 'result')) return
-    const v: View = { g: G.current, prompt, die, focus, battle: netBattle, results, phase }
+    const v: View = { g: G.current, prompt, die, focus, battle: netBattle, results, phase, ev: eventOn }
     const s = packView(v)
     if (s === lastView.current) return
     lastView.current = s
@@ -1154,7 +1176,8 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   useEffect(() => onBgmMutedChange(setBgmMutedState), [])
   const mineB = (b: View['battle']) => !!b && !!net && (b.to === net.uid || b.pvp?.b === net.uid)
   const bgmOn =
-    phase === 'play' && !battle && !(netBattle && !netBattle.pvp && mineB(netBattle)) && !(duel && duel.n !== duelDone && mineB(duel))
+    phase === 'play' &&
+    (eventOn > 0 || !!battle || (!!netBattle && !netBattle.pvp && mineB(netBattle)) || (!!duel && duel.n !== duelDone && mineB(duel)))
   useEffect(() => setBgm(bgmOn ? 'sugoroku' : null), [bgmOn])
   useEffect(() => () => setBgm(null), [])
 
@@ -1843,7 +1866,8 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       return (
         <div className="sg-ev">
           <EvHead type="quiz" title={p.title} />
-          <p className="sg-q">{p.quiz.q}</p>
+          {p.quiz.tag && <p className="sg-q-tag">📘 {p.quiz.tag}</p>}
+          <p className="sg-q">{p.quiz.ruby ? <Ruby text={p.quiz.q} /> : p.quiz.q}</p>
           {p.quiz.cards.length > 1 && (
             <div className="sg-q-cards">
               {p.quiz.cards.map((c) => (
@@ -1857,7 +1881,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           <div className="sg-btns col">
             {p.quiz.choices.map((ch, i) => (
               <button key={i} className="btn sg-choice quiz" disabled={!canAnswer || !!p.cpu} onClick={() => answer(i)}>
-                {ch}
+                {p.quiz.ruby ? <Ruby text={ch} /> : ch}
               </button>
             ))}
           </div>
