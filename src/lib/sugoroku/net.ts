@@ -6,7 +6,7 @@
 //  ・みんなは じぶんに きいた ことの こたえを acts/{uid} に 書きこむ
 //  ・カードは pool に いちど だけ のせ、view では "§key" で よぶ（かるく する）
 // =============================================================
-import { child, get, onDisconnect, onValue, ref, remove, set, update } from 'firebase/database'
+import { child, get, onDisconnect, onValue, ref, remove, serverTimestamp, set, update } from 'firebase/database'
 import { db, ensureSignedIn } from '../firebase'
 import { pickFreeRoomCode, ROOM_STALE_MS } from '../roomWords'
 import { BUILD_ID } from '../netBattle'
@@ -38,6 +38,7 @@ export interface SGRoom {
   photos?: [string, string][]
   view?: string
   acts?: Record<string, SGAct>
+  online?: Record<string, number> // つながっている 人（きれたら きえる）
 }
 
 const roomRef = (code: string) => ref(db, `rooms/${code.toUpperCase()}`)
@@ -53,7 +54,15 @@ export const fixCard = (c: Card): Card => ({ ...c, moves: c.moves ?? [] })
 export function normalizeSG(raw: SGRoom): SGRoom {
   const members: Record<string, SGMember> = {}
   for (const [k, m] of Object.entries(raw.members ?? {})) members[k] = { ...m, partner: m.partner ? fixCard(m.partner) : undefined }
-  return { ...raw, members, pool: (raw.pool ?? []).map(fixCard), deck: raw.deck ?? [], photos: raw.photos ?? [], acts: raw.acts ?? {} }
+  return {
+    ...raw,
+    members,
+    pool: (raw.pool ?? []).map(fixCard),
+    deck: raw.deck ?? [],
+    photos: raw.photos ?? [],
+    acts: raw.acts ?? {},
+    online: raw.online ?? {},
+  }
 }
 
 export const sgMembers = (room: SGRoom): ({ id: string } & SGMember)[] =>
@@ -78,7 +87,7 @@ export async function createSGRoom(name: string, laps: number, partner: Card, ph
     members: { [user.uid]: { name, at: Date.now(), build: BUILD_ID, partner, photo } },
   }
   await set(roomRef(code), sanitize(room))
-  onDisconnect(roomRef(code)).remove()
+  // ※ つうしんが いっしゅん きれても へやは けさない（もどってきたら つづきから）
   return code
 }
 
@@ -88,11 +97,28 @@ export async function joinSGRoom(code: string, name: string, partner: Card, phot
   if (!snap.exists()) throw new Error('その あいことばの へやが 見つかりません。つづりを たしかめてね。')
   const room = snap.val() as { kind?: string; status?: string; members?: Record<string, SGMember> }
   if (room.kind !== 'sugoroku') throw new Error('それは すごろくの へやでは ありません。')
-  if (room.status !== 'waiting') throw new Error('その へやは もう はじまっています。')
+  // はじまった へやでも、まえに はいっていた 人は もどれる
+  if (room.status !== 'waiting' && !room.members?.[user.uid]) throw new Error('その へやは もう はじまっています。')
   const n = Object.keys(room.members ?? {}).length
   if (n >= SG_MAX && !room.members?.[user.uid]) throw new Error(`その へやは もう ${SG_MAX}人 いっぱいです。`)
-  await set(child(roomRef(code), `members/${user.uid}`), sanitize({ name, at: Date.now(), build: BUILD_ID, partner, photo }))
-  onDisconnect(child(roomRef(code), `members/${user.uid}`)).remove()
+  const old = room.members?.[user.uid]
+  // もどってきた ときは じゅんばん（at）と 虫を そのままに
+  await set(
+    child(roomRef(code), `members/${user.uid}`),
+    sanitize(old ? { ...old, name, build: BUILD_ID } : { name, at: Date.now(), build: BUILD_ID, partner, photo }),
+  )
+}
+
+// つながっている しるし（きれたら きえて、つながりなおしたら また つく）
+export function keepOnline(code: string, uid: string): () => void {
+  const me = child(roomRef(code), `online/${uid}`)
+  return onValue(ref(db, '.info/connected'), (snap) => {
+    if (snap.val() !== true) return
+    onDisconnect(me)
+      .remove()
+      .then(() => set(me, serverTimestamp()))
+      .catch(() => {})
+  })
 }
 
 export function watchSGRoom(code: string, cb: (room: SGRoom | null) => void): () => void {
@@ -118,7 +144,10 @@ export function sendSGAct(code: string, uid: string, n: number, v: string | numb
 export async function leaveSGRoom(code: string, uid: string, isHost: boolean): Promise<void> {
   try {
     if (isHost) await remove(roomRef(code))
-    else await remove(child(roomRef(code), `members/${uid}`))
+    else {
+      await remove(child(roomRef(code), `members/${uid}`))
+      await remove(child(roomRef(code), `online/${uid}`))
+    }
   } catch {
     // すでに ない
   }

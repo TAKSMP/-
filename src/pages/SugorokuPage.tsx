@@ -58,6 +58,7 @@ import './SugorokuBattle.css'
 import {
   createSGRoom,
   joinSGRoom,
+  keepOnline,
   leaveSGRoom,
   packView,
   sendSGAct,
@@ -75,6 +76,8 @@ import { compressImage } from '../lib/image'
 import { normalizeRoomCode, ROOM_CODE_MIN } from '../lib/roomWords'
 import { RoomWordCard, RoomWordInput } from '../components/RoomWord'
 const NAME_KEY = 'chomushi.netbattle.name'
+const LAST_ROOM_KEY = 'chomushi.sugoroku.lastRoom'
+const AWAY_MS = 60_000 // つうしんが これだけ きれたままなら コンピューターが かわりに うごかす
 function loadStr(key: string, fb: string): string {
   try {
     return localStorage.getItem(key) ?? fb
@@ -151,6 +154,7 @@ interface Player {
   place: number
   lap: number // いま なんしゅうめ（0から）
   uid?: string // つうしんの 人
+  away?: { uid: string; name: string } // つうしんが きれて コンピューターが かわりに うごかしている（もどったら もとに もどす）
 }
 interface Game {
   players: Player[]
@@ -1063,6 +1067,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   function leaveNet() {
     const n = netRef.current
     if (n) void leaveSGRoom(n.code, n.uid, n.host)
+    saveStr(LAST_ROOM_KEY, '')
     unsub.current?.()
     unsub.current = null
     setNet(null)
@@ -1081,7 +1086,9 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     unsub.current?.()
     seenAct.current = new Map()
     gotPoints.current = false
-    unsub.current = watchSGRoom(info.code, (rm) => {
+    saveStr(LAST_ROOM_KEY, info.code)
+    const offOnline = keepOnline(info.code, info.uid)
+    const offRoom = watchSGRoom(info.code, (rm) => {
       if (!rm || (rm.status === 'playing' && !rm.members[rm.host])) {
         // ホストが いなくなった
         abort()
@@ -1097,9 +1104,14 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         return
       }
       setRoom(rm)
+      latestRoom.current = rm
       if (info.host) hostSee(rm)
       else guestSee(rm, info)
     })
+    unsub.current = () => {
+      offOnline()
+      offRoom()
+    }
   }
 
   // ホスト：こたえを うけとる・ぬけた 人は コンピューターに する
@@ -1109,19 +1121,57 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       seenAct.current.set(uid, a.n)
       pending.current.get(`${uid}:${a.n}`)?.res(a.v)
     }
-    const gg = G.current
-    if (!gg || rm.status !== 'playing') return
-    for (const p of gg.players) {
-      if (p.uid && !rm.members[p.uid]) {
-        const gone = p.uid
-        p.uid = undefined
-        p.cpu = true
-        p.name = `${p.name}（CPU）`
-        for (const [k, v] of [...pending.current.entries()]) if (k.startsWith(`${gone}:`)) v.res(DEFAULT_ANSWER[v.kind] ?? 0)
-        bump()
-      }
-    }
+    checkAway(rm)
   }
+
+  // つうしんが きれた 人：しばらく（AWAY_MS）もどらなければ コンピューターが かわりに うごかす。
+  // ・「へやを でる」を おした 人（members から きえた 人）は すぐ かわる
+  // ・もどってきたら（online に また ついたら）もとの 人に もどす
+  const latestRoom = useRef<SGRoom | null>(null)
+  const offlineSince = useRef(new Map<string, number>())
+  function checkAway(rm: SGRoom) {
+    const gg = G.current
+    if (!gg || rm.status !== 'playing' || !netRef.current?.host) return
+    const now = Date.now()
+    let changed = false
+    for (const p of gg.players) {
+      // もどってきた
+      if (p.away && rm.members[p.away.uid] && rm.online?.[p.away.uid]) {
+        p.uid = p.away.uid
+        p.name = p.away.name
+        p.cpu = false
+        p.away = undefined
+        offlineSince.current.delete(p.uid)
+        changed = true
+        continue
+      }
+      if (!p.uid) continue
+      const left = !rm.members[p.uid]
+      const online = !!rm.online?.[p.uid]
+      if (online) {
+        offlineSince.current.delete(p.uid)
+        continue
+      }
+      const since = offlineSince.current.get(p.uid) ?? now
+      offlineSince.current.set(p.uid, since)
+      if (!left && now - since < AWAY_MS) continue
+      const gone = p.uid
+      p.away = left ? undefined : { uid: gone, name: p.name }
+      p.uid = undefined
+      p.cpu = true
+      p.name = `${p.name}（CPU）`
+      offlineSince.current.delete(gone)
+      for (const [k, v] of [...pending.current.entries()]) if (k.startsWith(`${gone}:`)) v.res(DEFAULT_ANSWER[v.kind] ?? 0)
+      changed = true
+    }
+    if (changed) bump()
+  }
+  useEffect(() => {
+    if (!net?.host) return
+    const id = window.setInterval(() => latestRoom.current && checkAway(latestRoom.current), 3000)
+    return () => window.clearInterval(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [net?.host])
 
   // ゲスト：ホストの がめんを うつす
   function guestSee(rm: SGRoom, info: NetInfo) {
@@ -1199,10 +1249,11 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       setBusy(false)
     }
   }
-  async function doJoin() {
+  const lastRoom = loadStr(LAST_ROOM_KEY, '')
+  async function doJoin(codeArg?: string) {
     if (!partner) return setNotice('むしを えらんでね。')
     if (!name.trim()) return setNotice('なまえを 入れてね。')
-    const code = normalizeRoomCode(codeInput)
+    const code = normalizeRoomCode(codeArg ?? codeInput)
     if (code.length < ROOM_CODE_MIN) return setNotice('あいことば（えいごの ことば）を 入れてね。')
     setBusy(true)
     setNotice(null)
@@ -1224,7 +1275,8 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   async function doNetStart() {
     const n = netRef.current
     if (!n?.host || !room) return
-    const ms = sgMembers(room)
+    // つながっていない 人は いれない
+    const ms = sgMembers(room).filter((m) => m.id === n.uid || room.online?.[m.id])
     if (ms.length + room.cpu < 2) return setNotice('あと 1人 いじょう（ともだち か コンピューター）')
     setBusy(true)
     try {
@@ -1295,6 +1347,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
                 {m.id === room?.host ? '👑 ' : ''}
                 {m.name}
                 {m.id === net.uid ? '（あなた）' : ''}
+                {m.id !== net.uid && !room?.online?.[m.id] ? ' 📵' : ''}
               </b>
               <small>{m.partner ? `${m.partner.name}・${skillOf(m.partner.order).name}` : ''}</small>
             </li>
@@ -1386,7 +1439,8 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
                 onClick={() => {
                   sfx.tap()
                   setHumans(n)
-                  if (cpuN > 4 - n) setCpuN(4 - n)
+                  // ふたり いじょうの ときは コンピューター なしから（かってに 人数が ふえないように）
+                  setCpuN(n === 1 ? Math.min(Math.max(cpuN, 1), 3) : 0)
                 }}
               >
                 <b>{n}</b>
@@ -1496,6 +1550,18 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
               <button className="btn btn-primary sg-start" disabled={busy || !partner} onClick={() => void doCreate()}>
                 🆕 へやを つくる
               </button>
+              {lastRoom && (
+                <button
+                  className="btn sg-start"
+                  disabled={busy || !partner}
+                  onClick={() => {
+                    setCodeInput(lastRoom)
+                    void doJoin(lastRoom)
+                  }}
+                >
+                  ↩ さっきの へや（{lastRoom}）に もどる
+                </button>
+              )}
               <h3>ともだちの へやに はいる</h3>
               <RoomWordInput value={codeInput} onChange={setCodeInput} />
               <button className="btn sg-start" disabled={busy || !partner} onClick={() => void doJoin()}>
@@ -1605,6 +1671,10 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
 
   return (
     <div className={`sg-table${wide ? ' wide' : ''}`}>
+      {net && !net.host && room && !room.online?.[room.host] && (
+        <div className="sg-netwarn">📡 へやを つくった 人の つうしんを まっています…</div>
+      )}
+      {net && room && !room.online?.[net.uid] && <div className="sg-netwarn">📡 つうしんが きれています。つなぎなおしています…</div>}
       <div className="sg-left">
         <Board
           w={boardW}
@@ -1735,7 +1805,10 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           B={duel.foe}
           deck={netDeck ?? deck}
           photoOf={photoOf}
-          foeGone={!!room && !room.members[duelSide === 'a' ? duel.pvp!.b : duel.to]}
+          foeGone={(() => {
+            const fu = duelSide === 'a' ? duel.pvp!.b : duel.to
+            return !!room && (!room.members[fu] || !g.players.some((x) => x.uid === fu))
+          })()}
           onEnd={(win) => {
             sfx.tap()
             setDuelDone(duel.n)
