@@ -818,3 +818,7 @@
   font-size: 13px;
   margin: 4px 0;
 }
+.sg-bar-btns {
+  display: flex;
+  gap: 4px;
+}

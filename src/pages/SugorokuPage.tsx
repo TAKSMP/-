@@ -49,6 +49,7 @@ import {
 } from '../lib/sugoroku/game'
 import { BATTLE_KINDS, BattleOverlay, type BattleKind, type Fighter } from './SugorokuBattle'
 import { DuelOverlay } from './SugorokuDuel'
+import { isBgmMuted, onBgmMutedChange, setBgm, setBgmMuted } from '../lib/bgm'
 import './SugorokuBattle.css'
 import {
   createSGRoom,
@@ -1086,6 +1087,15 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     }, 60)
   })
 
+  // BGM：マップを すすむ あいだ だけ（バトルの ミニゲーム ちゅうは とめる）
+  const [bgmMuted, setBgmMutedState] = useState(isBgmMuted)
+  useEffect(() => onBgmMutedChange(setBgmMutedState), [])
+  const mineB = (b: View['battle']) => !!b && !!net && (b.to === net.uid || b.pvp?.b === net.uid)
+  const bgmOn =
+    phase === 'play' && !battle && !(netBattle && !netBattle.pvp && mineB(netBattle)) && !(duel && duel.n !== duelDone && mineB(duel))
+  useEffect(() => setBgm(bgmOn ? 'sugoroku' : null), [bgmOn])
+  useEffect(() => () => setBgm(null), [])
+
   async function doCreate() {
     if (!partner) return setNotice('あいぼうを えらんでね。')
     if (!name.trim()) return setNotice('なまえを 入れてね。')
@@ -1435,9 +1445,18 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
               </span>
             ))}
           </span>
-          <button className="btn btn-ghost sg-mini-btn" onClick={() => (sfx.tap(), setHelp(true))} aria-label="あそびかた">
-            ❓
-          </button>
+          <span className="sg-bar-btns">
+            <button
+              className="btn btn-ghost sg-mini-btn"
+              onClick={() => (sfx.tap(), setBgmMuted(!bgmMuted))}
+              aria-label={bgmMuted ? 'おんがくを ながす' : 'おんがくを とめる'}
+            >
+              {bgmMuted ? '🔇' : '🎵'}
+            </button>
+            <button className="btn btn-ghost sg-mini-btn" onClick={() => (sfx.tap(), setHelp(true))} aria-label="あそびかた">
+              ❓
+            </button>
+          </span>
         </div>
         <ul className="sg-players">
           {g.players.map((p) => (
