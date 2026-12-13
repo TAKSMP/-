@@ -679,3 +679,78 @@
   font-weight: 700;
   opacity: 0.8;
 }
+
+/* ズーム（いまの 人に ついていく） */
+.sg-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  transition: transform 0.45s ease;
+  will-change: transform;
+}
+.sg-zoom-btn {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 100;
+  border: none;
+  border-radius: 999px;
+  padding: 8px 14px;
+  min-height: 40px;
+  background: rgba(255, 250, 240, 0.95);
+  color: #5a3410;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 900;
+  box-shadow: 0 3px 0 #8a5a2b;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* タップで つぎへ */
+.sg-event {
+  position: relative;
+}
+.sg-event.tap {
+  cursor: pointer;
+}
+.sg-event.tap button {
+  pointer-events: none;
+}
+.sg-tap {
+  position: absolute;
+  right: 12px;
+  bottom: 6px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #b4521a;
+  animation: sg-blink 1s ease-in-out infinite;
+}
+@keyframes sg-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* 「〇〇マスに とまった！」 */
+.sg-landed {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 10px;
+}
+.sg-landed img {
+  width: 92px;
+  height: 92px;
+  flex: 0 0 auto;
+  animation: sg-landed 0.45s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.sg-landed .sg-ev-title {
+  font-size: 17px;
+}
+@keyframes sg-landed {
+  from {
+    transform: scale(0.3) rotate(-20deg);
+  }
+}

@@ -15,7 +15,7 @@ import { sfx } from '../lib/sound'
 import { addPoints } from '../lib/points'
 import { isWide, useViewport } from '../lib/viewport'
 import { orderColor } from './PageOnePage'
-import { AREA_NAME, BOARD_H, BOARD_W, BRANCH, FOREST_FIRST, GOAL, SQ_D, SQUARES, WATER_FIRST, progressOf, type SqType } from '../lib/sugoroku/board'
+import { AREA_NAME, BOARD_H, BOARD_W, BRANCH, FOREST_FIRST, GOAL, SEASON_XY, SQ_D, SQUARES, WATER_FIRST, progressOf, type SqType } from '../lib/sugoroku/board'
 import {
   ROUNDS_PER_SEASON,
   SEASONS,
@@ -47,6 +47,20 @@ const COLORS = ['red', 'blue', 'yellow', 'purple'] as const
 type PColor = (typeof COLORS)[number]
 const COLOR_HEX: Record<PColor, string> = { red: '#e0473f', blue: '#2f7de1', yellow: '#e9a90f', purple: '#8e44c9' }
 const CAGE_MAX = 12
+const SQ_DESC: Record<SqType, string> = {
+  sagasu: 'この ばしょに すむ 虫を さがそう！',
+  quiz: 'むしクイズに ちょうせん！',
+  battle: '虫が しょうぶを いどんでくるぞ！',
+  teki: 'てきが ちかくに いる…！',
+  ame: 'そらが くもってきた…',
+  mitsu: 'あまい においが する…',
+  okuru: 'おくりものの マス',
+  kaze: 'つよい かぜが ふいてきた！',
+  kisetsu: 'きせつが かわる マス',
+  plain: 'なにも おきなかった',
+  start: '',
+  goal: '',
+}
 const SQ_NAME: Record<SqType, string> = {
   sagasu: 'むしさがし',
   quiz: 'クイズ',
@@ -96,9 +110,9 @@ type Prompt =
   | { kind: 'roll'; skill: boolean }
   | { kind: 'branch' }
   | { kind: 'catch'; bug: Card }
-  | { kind: 'quiz'; quiz: Quiz; title: string }
+  | { kind: 'quiz'; quiz: Quiz; title: string; cpu?: boolean }
   | { kind: 'give'; to: string }
-  | { kind: 'msg'; type?: SqType; title: string; text: string; card?: Card; tone?: 'good' | 'bad' }
+  | { kind: 'msg'; type?: SqType; title: string; text: string; card?: Card; tone?: 'good' | 'bad'; big?: boolean }
 
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 class Abort extends Error {}
@@ -140,41 +154,70 @@ function Die({ n, rolling, size = 64, color }: { n: number; rolling?: boolean; s
 }
 
 // ---------- ボード ----------
-function Board({ w, season, players, focus }: { w: number; season: Season; players: Player[]; focus: number | null }) {
+//  ・ふだんは いまの 人の コマを 大きく うつして ついていく（zoom）
+//  ・「ぜんたい」で ボード ぜんぶ
+function Board({
+  w,
+  season,
+  players,
+  focus,
+  center,
+  zoom,
+  onToggle,
+}: {
+  w: number
+  season: Season
+  players: Player[]
+  focus: number | null
+  center: number
+  zoom: boolean
+  onToggle: () => void
+}) {
   const k = w / BOARD_W
   const h = BOARD_H * k
   const d = SQ_D * k * 0.84
+  const xy = SEASON_XY[season]
   const pieceW = Math.max(26, w * 0.062)
   const byPos = new Map<number, Player[]>()
   for (const p of players) byPos.set(p.pos, [...(byPos.get(p.pos) ?? []), p])
+  // ズーム：まんなかに いまの マス（はしは はみださない）
+  const Z = zoom ? (w < 500 ? 2.4 : 2.0) : 1
+  const [cx, cy] = xy[center] ?? [BOARD_W / 2, BOARD_H / 2]
+  const tx = Math.min(0, Math.max(w - w * Z, w / 2 - cx * k * Z))
+  const ty = Math.min(0, Math.max(h - h * Z, h / 2 - (cy - 30) * k * Z))
   return (
     <div className="sg-board" style={{ width: w, height: h }}>
-      {SEASONS.map((s) => (
-        <img key={s} src={asset(`board-${s}.webp`)} alt="" className={`sg-board-img${s === season ? ' on' : ''}`} draggable={false} />
-      ))}
-      {SQUARES.filter((s) => s.type !== 'start' && s.type !== 'goal').map((s) => (
-        <img
-          key={s.i}
-          src={asset(`sq-${s.type}.webp`)}
-          alt={SQ_NAME[s.type]}
-          className={`sg-sq${focus === s.i ? ' focus' : ''}`}
-          style={{ left: s.x * k - d / 2, top: s.y * k - d / 2, width: d, height: d }}
-          draggable={false}
-        />
-      ))}
-      {players.map((p) => {
-        const s = SQUARES[p.pos]
-        const same = byPos.get(p.pos) ?? [p]
-        const idx = same.indexOf(p)
-        const off = (idx - (same.length - 1) / 2) * pieceW * 0.55
-        const style: CSSProperties = {
-          left: s.x * k - pieceW / 2 + off,
-          top: s.y * k - pieceW * 0.95 - (idx % 2) * pieceW * 0.12,
-          width: pieceW,
-          zIndex: 10 + Math.round(s.y) + idx,
-        }
-        return <img key={p.id} src={asset(`piece-${p.color}.webp`)} alt={p.name} className="sg-piece" style={style} draggable={false} />
-      })}
+      <div className="sg-world" style={{ width: w, height: h, transform: `translate(${tx}px, ${ty}px) scale(${Z})` }}>
+        {SEASONS.map((s) => (
+          <img key={s} src={asset(`board-${s}.webp`)} alt="" className={`sg-board-img${s === season ? ' on' : ''}`} draggable={false} />
+        ))}
+        {SQUARES.filter((s) => s.type !== 'start' && s.type !== 'goal').map((s) => (
+          <img
+            key={s.i}
+            src={asset(`sq-${s.type}.webp`)}
+            alt={SQ_NAME[s.type]}
+            className={`sg-sq${focus === s.i ? ' focus' : ''}`}
+            style={{ left: xy[s.i][0] * k - d / 2, top: xy[s.i][1] * k - d / 2, width: d, height: d }}
+            draggable={false}
+          />
+        ))}
+        {players.map((p) => {
+          const [px, py] = xy[p.pos]
+          const same = byPos.get(p.pos) ?? [p]
+          const idx = same.indexOf(p)
+          const off = (idx - (same.length - 1) / 2) * pieceW * 0.55
+          const style: CSSProperties = {
+            left: px * k - pieceW / 2 + off,
+            top: py * k - pieceW * 0.95 - (idx % 2) * pieceW * 0.12,
+            width: pieceW,
+            zIndex: 10 + Math.round(py) + idx,
+          }
+          return <img key={p.id} src={asset(`piece-${p.color}.webp`)} alt={p.name} className="sg-piece" style={style} draggable={false} />
+        })}
+      </div>
+      <button type="button" className="sg-zoom-btn" onClick={() => (sfx.tap(), onToggle())}>
+        {zoom ? '🗺 ぜんたい' : '🔍 ズーム'}
+      </button>
     </div>
   )
 }
@@ -205,6 +248,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const resolver = useRef<{ res: (v: string | number) => void; rej: (e: Error) => void } | null>(null)
   const [die, setDie] = useState<{ n: number; rolling: boolean; who?: string; vs?: { a: number; b: number } }>({ n: 1, rolling: false })
   const [focus, setFocus] = useState<number | null>(null)
+  const [zoom, setZoom] = useState(true)
   const [results, setResults] = useState<{ p: Player; total: number; lines: ScoreLine[] }[] | null>(null)
 
   // やめる・ページを はなれる：ループを とめる
@@ -244,14 +288,15 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const answer = (v: string | number) => resolver.current?.res(v)
 
   // おしらせ（人の ばんは 「つぎへ」、コンピューターは すこし まって つぎへ）
-  async function say(p: Player, m: Omit<Extract<Prompt, { kind: 'msg' }>, 'kind'>) {
-    if (!p.cpu) {
-      await ask({ kind: 'msg', ...m })
+  // タップで つぎへ（あなたが ゴールした あとは じどうで すすむ）
+  async function say(_p: Player, m: Omit<Extract<Prompt, { kind: 'msg' }>, 'kind'>) {
+    if (fast()) {
+      setPrompt({ kind: 'msg', ...m })
+      await wait(900)
+      setPrompt(null)
       return
     }
-    setPrompt({ kind: 'msg', ...m })
-    await wait(fast() ? 500 : 1300)
-    setPrompt(null)
+    await ask({ kind: 'msg', ...m })
   }
   const fast = () => !!G.current?.players[0].done
   const stepMs = () => (fast() ? 110 : 230)
@@ -333,9 +378,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       const quiz = makeQuiz(deck, bug)
       let ok: boolean
       if (p.cpu) {
-        setPrompt({ kind: 'quiz', quiz, title: `${p.name}の クイズ` })
-        await wait(fast() ? 400 : 1200)
-        setPrompt(null)
+        await cpuQuiz(p, quiz)
         ok = Math.random() < 0.65
       } else {
         const a = await ask<number>({ kind: 'quiz', quiz, title: 'クイズで つかまえる' })
@@ -354,10 +397,22 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     return a >= b
   }
 
+  async function cpuQuiz(p: Player, quiz: Quiz) {
+    if (fast()) {
+      setPrompt({ kind: 'quiz', quiz, title: `${p.name}の クイズ`, cpu: true })
+      await wait(900)
+      setPrompt(null)
+      return
+    }
+    await ask({ kind: 'quiz', quiz, title: `${p.name}の クイズ`, cpu: true })
+  }
+
   async function land(p: Player, depth = 0) {
     const gg = G.current!
     const sq = SQUARES[p.pos]
     setFocus(sq.i)
+    // ワンクッション：「〇〇マスに とまった！」
+    await say(p, { type: sq.type, big: true, title: `${p.cpu ? `${p.name}は ` : ''}「${SQ_NAME[sq.type]}」マスに とまった！`, text: SQ_DESC[sq.type] })
     switch (sq.type) {
       case 'sagasu': {
         if (p.cage.length >= CAGE_MAX) {
@@ -384,9 +439,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         const quiz = makeQuiz(deck)
         let ok: boolean
         if (p.cpu) {
-          setPrompt({ kind: 'quiz', quiz, title: `${p.name}の クイズ` })
-          await wait(fast() ? 400 : 1300)
-          setPrompt(null)
+          await cpuQuiz(p, quiz)
           ok = Math.random() < 0.65
         } else {
           ok = (await ask<number>({ kind: 'quiz', quiz, title: 'むしクイズ！' })) === quiz.answer
@@ -763,11 +816,12 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const boardW = wide ? Math.min(vp.h - 24, (Math.min(vp.w, 1040) - 48) * 0.62) : Math.min(vp.w - 24, 600)
   const myTurn = cur === me
   const promptView = renderPrompt()
+  const tapNext = !!prompt && !!resolver.current && (prompt.kind === 'msg' || (prompt.kind === 'quiz' && !!prompt.cpu))
 
   return (
     <div className={`sg-table${wide ? ' wide' : ''}`}>
       <div className="sg-left">
-        <Board w={boardW} season={g.season} players={g.players} focus={focus} />
+        <Board w={boardW} season={g.season} players={g.players} focus={focus} center={cur.pos} zoom={zoom} onToggle={() => setZoom((z) => !z)} />
       </div>
       <div className="sg-right">
         <div className="sg-bar">
@@ -803,7 +857,18 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             </li>
           ))}
         </ul>
-        <div className="sg-event">{promptView}</div>
+        <div
+          className={`sg-event${tapNext ? ' tap' : ''}`}
+          onClick={() => {
+            if (tapNext) {
+              sfx.tap()
+              answer('ok')
+            }
+          }}
+        >
+          {promptView}
+          {tapNext && <span className="sg-tap">▼ タップで つぎへ</span>}
+        </div>
         <div className="sg-dice-row">
           <Die n={die.n} rolling={die.rolling} color={COLOR_HEX[cur.color]} />
           <span className="sg-dice-who">
@@ -932,6 +997,16 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         </div>
       )
     // msg
+    if (p.big && p.type)
+      return (
+        <div className="sg-ev sg-landed">
+          <img src={asset(`sq-${p.type}-label.webp`)} alt="" />
+          <div>
+            <p className="sg-ev-title">{p.title}</p>
+            <p className="sg-ev-text">{p.text}</p>
+          </div>
+        </div>
+      )
     return (
       <div className={`sg-ev ${p.tone ?? ''}`}>
         {p.type ? <EvHead type={p.type} title={p.title} /> : <p className="sg-ev-title">{p.title}</p>}
@@ -942,13 +1017,6 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           </div>
         ) : (
           <p className="sg-ev-text">{p.text}</p>
-        )}
-        {myTurn && resolver.current && (
-          <div className="sg-btns">
-            <button className="btn btn-primary" onClick={() => (sfx.tap(), answer('ok'))}>
-              つぎへ
-            </button>
-          </div>
         )}
       </div>
     )
