@@ -833,3 +833,438 @@
     transform: scale(1.05);
   }
 }
+
+/* =========================================================
+   えらんだ 虫の コマ（盤面）
+   ========================================================= */
+.sg-token {
+  position: absolute;
+  transform: translate(-50%, -86%);
+  transition:
+    left 0.26s ease-in-out,
+    top 0.26s ease-in-out;
+  pointer-events: none;
+}
+.sg-token-img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
+  transform-origin: 50% 90%;
+}
+.sg-token-ring {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: -2%;
+  height: 30%;
+  border-radius: 50%;
+  border: 3px solid;
+  background: rgba(255, 255, 255, 0.35);
+}
+.sg-token-no {
+  position: absolute;
+  left: -6%;
+  top: 2%;
+  min-width: 34%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  color: #fff;
+  font-size: max(9px, 0.5em);
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  line-height: 1;
+}
+.sg-token.cur .sg-token-img {
+  filter: drop-shadow(0 0 4px #fff7a8) drop-shadow(0 0 7px #ffd400) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.3));
+}
+.sg-token.cur .sg-token-ring {
+  animation: sg-ring 1s ease-in-out infinite;
+}
+@keyframes sg-ring {
+  50% {
+    transform: scale(1.12);
+  }
+}
+/* 1マス ごとの うごき（虫ごとの みため だけ） */
+.mv-flutter .sg-token-img {
+  animation: mv-flutter 0.36s ease-out;
+}
+@keyframes mv-flutter {
+  0% {
+    transform: translateY(0) rotate(0);
+  }
+  30% {
+    transform: translateY(-32%) rotate(-8deg);
+  }
+  60% {
+    transform: translateY(-22%) rotate(7deg);
+  }
+  85% {
+    transform: translateY(-4%) rotate(-2deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+.mv-glide .sg-token-img {
+  animation: mv-glide 0.32s ease-out;
+}
+@keyframes mv-glide {
+  0% {
+    transform: translate(-10%, 0);
+  }
+  40% {
+    transform: translate(4%, -22%) rotate(-4deg);
+  }
+  80% {
+    transform: translate(0, -6%);
+  }
+  100% {
+    transform: none;
+  }
+}
+.mv-jump .sg-token-img {
+  animation: mv-jump 0.34s cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+@keyframes mv-jump {
+  0% {
+    transform: scaleY(0.82);
+  }
+  45% {
+    transform: translateY(-46%) scaleY(1.06);
+  }
+  80% {
+    transform: translateY(0) scaleY(0.86);
+  }
+  100% {
+    transform: none;
+  }
+}
+.mv-march .sg-token-img {
+  animation: mv-march 0.32s ease-in-out;
+}
+@keyframes mv-march {
+  0% {
+    transform: rotate(0);
+  }
+  25% {
+    transform: rotate(-6deg) translateY(-4%);
+  }
+  50% {
+    transform: rotate(0) translateY(0);
+  }
+  75% {
+    transform: rotate(6deg) translateY(-4%);
+  }
+  100% {
+    transform: none;
+  }
+}
+.mv-buzz .sg-token-img {
+  animation: mv-buzz 0.34s linear;
+}
+@keyframes mv-buzz {
+  0% {
+    transform: translateY(-18%);
+  }
+  20% {
+    transform: translate(3%, -26%);
+  }
+  40% {
+    transform: translate(-3%, -18%);
+  }
+  60% {
+    transform: translate(3%, -24%);
+  }
+  80% {
+    transform: translate(-2%, -10%);
+  }
+  100% {
+    transform: none;
+  }
+}
+.mv-pounce .sg-token-img {
+  animation: mv-pounce 0.32s ease-out;
+}
+@keyframes mv-pounce {
+  0% {
+    transform: none;
+  }
+  40% {
+    transform: translateY(-18%) rotate(-5deg);
+  }
+  75% {
+    transform: translateY(0) scale(1.04, 0.94);
+  }
+  100% {
+    transform: none;
+  }
+}
+.mv-float .sg-token-img {
+  animation: mv-float 0.36s ease-in-out;
+}
+@keyframes mv-float {
+  0% {
+    transform: none;
+  }
+  50% {
+    transform: translateY(-16%);
+  }
+  100% {
+    transform: none;
+  }
+}
+.mv-bounce .sg-token-img {
+  animation: mv-bounce 0.3s ease-out;
+}
+@keyframes mv-bounce {
+  0% {
+    transform: none;
+  }
+  35% {
+    transform: translateY(-20%);
+  }
+  65% {
+    transform: translateY(0) scale(1.08, 0.9);
+  }
+  85% {
+    transform: translateY(-5%);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* ---------- 虫の かお（いちらん・けっか・へや） ---------- */
+.sg-pface {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 3px solid;
+  background: #fffaf0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sg-pface img {
+  width: 112%;
+  height: 112%;
+  object-fit: contain;
+  margin-top: -10%;
+}
+.sg-pface i {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  color: #fff;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sg-players li {
+  border: 2px solid transparent;
+}
+.sg-players li.done {
+  opacity: 0.85;
+}
+.sg-players li.cur {
+  animation: sg-curpulse 1.4s ease-in-out infinite;
+}
+@keyframes sg-curpulse {
+  50% {
+    transform: scale(1.015);
+  }
+}
+
+/* ---------- 人数を きめる ---------- */
+.sg-count-title {
+  margin: 4px 0 2px;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 900;
+  color: #5a3110;
+}
+.sg-count-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.sg-count-btn {
+  min-height: 64px;
+  border-radius: 16px;
+  border: 3px solid #e2c992;
+  background: #fffaf0;
+  font: inherit;
+  color: #5a3110;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.sg-count-btn b {
+  font-size: 26px;
+  line-height: 1;
+}
+.sg-count-btn small {
+  font-size: 12px;
+  font-weight: 800;
+}
+.sg-count-btn.on {
+  border-color: #e0473f;
+  background: #ffe9e4;
+  box-shadow: 0 0 0 3px #ffd0c4;
+}
+.sg-count-btn.cpu.on {
+  border-color: #2f7de1;
+  background: #e6f0ff;
+  box-shadow: 0 0 0 3px #c8dcff;
+}
+.sg-count-note {
+  margin: 6px 0 0;
+  text-align: center;
+  font-size: 13px;
+  color: #6a5434;
+}
+
+/* ---------- けっか ---------- */
+.sg-result {
+  position: relative;
+  overflow: hidden;
+}
+.sg-confetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.sg-confetti i {
+  position: absolute;
+  top: -20px;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  animation: sg-fall linear infinite;
+}
+@keyframes sg-fall {
+  0% {
+    transform: translateY(0) rotate(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(110vh) rotate(720deg);
+    opacity: 0.6;
+  }
+}
+.sg-result > *:not(.sg-confetti) {
+  position: relative;
+  z-index: 1;
+}
+.sg-winner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin: 0 auto 10px;
+  padding: 26px 18px 10px;
+  max-width: 340px;
+  border-radius: 22px;
+  border: 4px solid;
+  background: radial-gradient(circle at 50% 35%, #fffbe0, #ffeeb5);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.15);
+  position: relative;
+}
+.sg-crown {
+  position: absolute;
+  top: -22px;
+  font-size: 44px;
+  animation: sg-crown 1.2s ease-in-out infinite;
+}
+@keyframes sg-crown {
+  50% {
+    transform: translateY(-5px) rotate(-6deg);
+  }
+}
+.sg-winner-face {
+  width: 130px;
+  height: 130px;
+  border-radius: 50%;
+  border: 5px solid;
+  background: #fffaf0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sg-winner-face img {
+  width: 108%;
+  height: 108%;
+  object-fit: contain;
+  margin-top: -10%;
+  animation: ss-hop 0.7s ease-in-out infinite alternate;
+}
+.sg-winner-name {
+  font-size: 24px;
+  font-weight: 900;
+  color: #8d3a12;
+}
+.sg-winner small {
+  font-weight: 800;
+  color: #6a5434;
+}
+.sg-kirakira {
+  margin-top: 4px;
+  font-weight: 900;
+  color: #d08a00;
+  animation: ss-bob 1.2s ease-in-out infinite;
+}
+@keyframes ss-hop {
+  to {
+    transform: translateY(-6px);
+  }
+}
+@keyframes ss-bob {
+  50% {
+    transform: translateY(-2px);
+  }
+}
+.sg-rank-head .sg-pface {
+  width: 44px;
+  height: 44px;
+}
+.sg-rank-head > b {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.sg-rank-sub {
+  font-size: 11px;
+  font-weight: 700;
+  color: #7a6a50;
+}
+.sg-rank-no.r1 {
+  background: #f2b705;
+  color: #fff;
+}
+.sg-rank-no.r2 {
+  background: #a9b4c2;
+  color: #fff;
+}
+.sg-rank-no.r3 {
+  background: #c98b52;
+  color: #fff;
+}

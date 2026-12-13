@@ -618,8 +618,9 @@ export function DuelOverlay({
     <div className="modal-backdrop sb-backdrop">
       <div className="modal sb-modal">
         <p className="sb-matchup">
-          <span style={{ color: me.color }}>{me.name}</span>（{me.card.name}） VS <span style={{ color: foe.color }}>{foe.name}</span>（
-          {foe.card.name}）
+          <span style={{ color: me.color }}>{me.name}</span>
+          {me.name.includes(me.card.name) ? '' : `（${me.card.name}）`} VS <span style={{ color: foe.color }}>{foe.name}</span>
+          {foe.name.includes(foe.card.name) ? '' : `（${foe.card.name}）`}
         </p>
         <p className="sb-pvp">📡 ふたりで たいせん！</p>
         {!picked && <Roulette fixed={kind} auto onPicked={() => setPicked(true)} />}

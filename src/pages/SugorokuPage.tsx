@@ -49,6 +49,8 @@ import {
 } from '../lib/sugoroku/game'
 import { BATTLE_KINDS, BattleOverlay, type BattleKind, type Fighter } from './SugorokuBattle'
 import { DuelOverlay } from './SugorokuDuel'
+import { CharGrid, SLOT_COLORS, SLOT_HEX, SugorokuSelect, type SelSlot, type SlotColor } from './SugorokuSelect'
+import { CHARACTERS, charCard, charOf, charSkill, charToken, preloadCharacterAssets, type CharId } from '../lib/sugoroku/characters'
 import { isBgmMuted, onBgmMutedChange, setBgm, setBgmMuted } from '../lib/bgm'
 import './SugorokuBattle.css'
 import {
@@ -94,9 +96,10 @@ interface Props {
 }
 
 const asset = (p: string) => new URL(`sugoroku/${p}`, new URL(import.meta.env.BASE_URL, document.baseURI)).href
-const COLORS = ['red', 'blue', 'yellow', 'purple'] as const
-type PColor = (typeof COLORS)[number]
-const COLOR_HEX: Record<PColor, string> = { red: '#e0473f', blue: '#2f7de1', yellow: '#e9a90f', purple: '#8e44c9' }
+// 1P あか・2P あお・3P みどり・4P きいろ（人も コンピューターも ばんごうで きまる）
+const COLORS = SLOT_COLORS
+type PColor = SlotColor
+const COLOR_HEX: Record<PColor, string> = SLOT_HEX
 const CAGE_MAX = 12
 const SQ_DESC: Record<SqType, string> = {
   sagasu: 'この ばしょに すむ 虫を さがそう！',
@@ -132,7 +135,9 @@ interface Player {
   name: string
   cpu: boolean
   color: PColor
-  partner: Card
+  partner: Card // えらんだ 虫の カード（ステータス）
+  char: CharId // えらんだ 虫（コマ・かお・なまえ）
+  tag: string // 1P／CPU1／つうしんの なまえ（ほじょ）
   skill: Skill
   usesLeft: number
   pos: number
@@ -197,15 +202,6 @@ const DEFAULT_ANSWER: Record<string, string | number> = {
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 class Abort extends Error {}
 
-function shuffle<T>(xs: T[]): T[] {
-  const a = [...xs]
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[a[i], a[j]] = [a[j], a[i]]
-  }
-  return a
-}
-
 // ---------- 小さい 虫カード（むしかご用） ----------
 function MiniBug({ c, photo }: { c: Card; photo?: string }) {
   return (
@@ -248,6 +244,7 @@ function Board({
   center,
   zoom,
   onToggle,
+  curId,
 }: {
   w: number
   season: Season
@@ -256,6 +253,7 @@ function Board({
   center: number
   zoom: boolean
   onToggle: () => void
+  curId: number
 }) {
   const k = w / BOARD_W
   const h = BOARD_H * k
@@ -289,14 +287,25 @@ function Board({
           const [px, py] = xy[p.pos]
           const same = byPos.get(p.pos) ?? [p]
           const idx = same.indexOf(p)
-          const off = (idx - (same.length - 1) / 2) * pieceW * 0.55
+          // おなじ マスに いる ときは ずらして ならべる
+          const [ox, oy] = SPREAD[Math.min(same.length, 4) - 1][idx] ?? [0, 0]
+          const tw = pieceW * (same.length > 2 ? 1.0 : same.length > 1 ? 1.15 : 1.3)
           const style: CSSProperties = {
-            left: px * k - pieceW / 2 + off,
-            top: py * k - pieceW * 0.95 - (idx % 2) * pieceW * 0.12,
-            width: pieceW,
-            zIndex: 10 + Math.round(py) + idx,
+            left: px * k + ox * tw,
+            top: py * k + oy * tw + tw * 0.12,
+            width: tw,
+            zIndex: 10 + Math.round(py + oy * 40) + (p.id === curId ? 5 : 0),
           }
-          return <img key={p.id} src={asset(`piece-${p.color}.webp`)} alt={p.name} className="sg-piece" style={style} draggable={false} />
+          const hex = COLOR_HEX[p.color]
+          return (
+            <div key={p.id} className={`sg-token mv-${charOf(p.char).motion}${p.id === curId ? ' cur' : ''}`} style={style}>
+              <span className="sg-token-ring" style={{ borderColor: hex, boxShadow: p.id === curId ? `0 0 10px 3px ${hex}` : undefined }} />
+              <img key={`${p.pos}-${p.trail.length}`} src={charToken(p.char)} alt={p.name} className="sg-token-img" draggable={false} />
+              <b className="sg-token-no" style={{ background: hex }}>
+                {p.id + 1}
+              </b>
+            </div>
+          )
         })}
       </div>
       <button type="button" className="sg-zoom-btn" onClick={() => (sfx.tap(), onToggle())}>
@@ -305,6 +314,26 @@ function Board({
     </div>
   )
 }
+
+// おなじ マスに いる コマの ずらしかた（コマの はば で）
+const SPREAD: [number, number][][] = [
+  [[0, 0]],
+  [
+    [-0.42, 0],
+    [0.42, 0],
+  ],
+  [
+    [-0.5, 0.1],
+    [0.5, 0.1],
+    [0, -0.32],
+  ],
+  [
+    [-0.5, -0.3],
+    [0.5, -0.3],
+    [-0.5, 0.22],
+    [0.5, 0.22],
+  ],
+]
 
 // =============================================================
 export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
@@ -318,11 +347,14 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   const vp = useViewport()
   const wide = isWide(vp)
 
-  const [phase, setPhase] = useState<'setup' | 'play' | 'result'>('setup')
+  const [phase, setPhase] = useState<'setup' | 'count' | 'select' | 'play' | 'result'>('setup')
+  const [humans, setHumans] = useState(1)
   const [cpuN, setCpuN] = useState(3)
   const [laps, setLaps] = useState(2)
-  const [cands, setCands] = useState<Card[]>(() => shuffle(deck).slice(0, 6))
-  const [partner, setPartner] = useState<Card | null>(null)
+  const [myChar, setMyChar] = useState<CharId | null>(null) // つうしんで えらぶ 虫
+  const partner = myChar ? charCard(myChar) : null
+  const [pickPop, setPickPop] = useState(0)
+  useEffect(() => preloadCharacterAssets(), [])
   const [help, setHelp] = useState(false)
   const [, setTick] = useState(0)
   const bump = () => setTick((t) => t + 1)
@@ -374,11 +406,17 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     await sleep(ms)
     if (!gg || gg.aborted || G.current !== gg) throw new Abort()
   }
-  useEffect(() => setCands(shuffle(deck).slice(0, 6)), [deck])
 
   const g = G.current
-  const me = g ? (g.players.find((p) => (net ? p.uid === net.uid : p.id === 0)) ?? g.players[0]) : undefined
   const cur = g ? g.players[g.turn] : null
+  // この きかいの 人（みんなで 1だいの ときは いまの 人。コンピューターの ばんは まえの 人）
+  const lastHuman = useRef(0)
+  if (!net && cur && !cur.cpu) lastHuman.current = cur.id
+  const me = g
+    ? net
+      ? (g.players.find((p) => p.uid === net.uid) ?? g.players[0])
+      : (g.players[lastHuman.current] ?? g.players.find((p) => !p.cpu) ?? g.players[0])
+    : undefined
   const isGuest = !!net && !net.host
 
   // こたえる 人（この きかいの 人 なら 'local'、つうしんの 人 なら uid）
@@ -927,22 +965,24 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       .sort((a, b) => b.total - a.total || a.p.place - b.p.place)
     setResults(res)
     const n = netRef.current
-    const mine = n ? gg.players.find((x) => x.uid === n.uid) : gg.players[0]
-    const iWin = res[0].p === mine
+    const iWin = n ? res[0].p.uid === n.uid : !res[0].p.cpu
     addPoints(iWin ? 10 : 5)
     if (iWin) sfx.win()
     else sfx.lose()
     setPhase('result')
   }
 
-  function newPlayer(i: number, name: string, cpu: boolean, pc: Card, uid?: string): Player {
-    const skill = skillOf(pc.order)
+  function newPlayer(i: number, name: string, cpu: boolean, char: CharId, tag: string, uid?: string): Player {
+    const pc = charCard(char)
+    const skill = charSkill(char)
     return {
       id: i,
       name,
       cpu,
       color: COLORS[i],
       partner: pc,
+      char,
+      tag,
       skill,
       usesLeft: skill.uses,
       pos: 0,
@@ -957,20 +997,15 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     }
   }
 
-  async function start() {
-    if (!partner) return
+  // なまえは えらんだ 虫の なまえ（おなじ 虫が いたら 1P などを そえる）
+  const nameFor = (chars: CharId[], i: number, tag: string) =>
+    chars.filter((c) => c === chars[i]).length > 1 ? `${charOf(chars[i]).name}（${tag}）` : charOf(chars[i]).name
+
+  async function start(slots: SelSlot[]) {
     if (loop.current) await loop.current // まえの ゲームが とまるのを まつ
-    sfx.battleStart()
-    const names = ['あなた', 'CPU 1', 'CPU 2', 'CPU 3']
-    const used = new Set([partner.bugId])
-    const players: Player[] = [partner, ...Array.from({ length: cpuN }, () => null)].map((c, i) => {
-      let pc = c
-      if (!pc) {
-        pc = shuffle(deck).find((x) => !used.has(x.bugId)) ?? pick(deck)
-        used.add(pc.bugId)
-      }
-      return newPlayer(i, names[i], i > 0, pc)
-    })
+    const chars = slots.map((s) => s.char!)
+    const players: Player[] = slots.map((s, i) => newPlayer(i, nameFor(chars, i, s.short), s.cpu, s.char!, s.short))
+    lastHuman.current = 0
     G.current = { players, turn: 0, round: 1, season: 'spring', seasonStep: 0, finish: [], log: [], laps }
     setResults(null)
     setPhase('play')
@@ -986,6 +1021,9 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     leaveNet()
     setPhase('setup')
   }
+
+  const charIdOf = (c?: Card): CharId | null =>
+    c && c.key.startsWith('ch:') && CHARACTERS.some((d) => d.id === c.key.slice(3)) ? (c.key.slice(3) as CharId) : null
 
   // ================= つうしん =================
   const [name, setName] = useState(() => loadStr(NAME_KEY, ''))
@@ -1121,7 +1159,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   useEffect(() => () => setBgm(null), [])
 
   async function doCreate() {
-    if (!partner) return setNotice('あいぼうを えらんでね。')
+    if (!partner) return setNotice('むしを えらんでね。')
     if (!name.trim()) return setNotice('なまえを 入れてね。')
     setBusy(true)
     setNotice(null)
@@ -1139,7 +1177,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     }
   }
   async function doJoin() {
-    if (!partner) return setNotice('あいぼうを えらんでね。')
+    if (!partner) return setNotice('むしを えらんでね。')
     if (!name.trim()) return setNotice('なまえを 入れてね。')
     const code = normalizeRoomCode(codeInput)
     if (code.length < ROOM_CODE_MIN) return setNotice('あいことば（えいごの ことば）を 入れてね。')
@@ -1171,17 +1209,15 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
       const used = new Set<string>()
       const players: Player[] = []
       const photos: [string, string][] = []
-      ms.forEach((m) => {
-        const pc = m.partner ?? pick(deck)
-        used.add(pc.bugId)
-        if (m.photo) photos.push([pc.bugId, m.photo])
-        players.push(newPlayer(players.length, m.name, false, pc, m.id))
+      const chars: CharId[] = ms.map((m) => charIdOf(m.partner) ?? pick(CHARACTERS).id)
+      for (let i = 0; i < room.cpu && ms.length + i < SG_MAX; i++) chars.push(pick(CHARACTERS).id)
+      void used
+      void photos
+      chars.forEach((c, i) => {
+        const m = ms[i]
+        const tag = m ? m.name : `CPU${i - ms.length + 1}`
+        players.push(newPlayer(i, nameFor(chars, i, tag), !m, c, tag, m?.id))
       })
-      for (let i = 0; i < room.cpu && players.length < SG_MAX; i++) {
-        const pc = shuffle(deck).find((x) => !used.has(x.bugId)) ?? pick(deck)
-        used.add(pc.bugId)
-        players.push(newPlayer(players.length, `CPU ${i + 1}`, true, pc))
-      }
       const poolMap = new Map<string, Card>()
       for (const c of [...deck, ...players.map((p) => p.partner)]) poolMap.set(c.key, c)
       const ids = [...new Set(deck.filter((c) => !printedPhoto(c)).map((c) => c.bugId))]
@@ -1228,7 +1264,10 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         <ul className="sg-lobby">
           {ms.map((m, i) => (
             <li key={m.id}>
-              <img src={asset(`piece-${COLORS[i]}.webp`)} alt="" />
+              <span className="sg-pface" style={{ borderColor: COLOR_HEX[COLORS[i]] }}>
+                {charIdOf(m.partner) ? <img src={charToken(charIdOf(m.partner)!)} alt="" /> : null}
+                <i style={{ background: COLOR_HEX[COLORS[i]] }}>{i + 1}</i>
+              </span>
               <b>
                 {m.id === room?.host ? '👑 ' : ''}
                 {m.name}
@@ -1239,7 +1278,9 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           ))}
           {Array.from({ length: cpu }, (_, i) => (
             <li key={`cpu${i}`} className="cpu">
-              <img src={asset(`piece-${COLORS[ms.length + i]}.webp`)} alt="" />
+              <span className="sg-pface" style={{ borderColor: COLOR_HEX[COLORS[ms.length + i]] }}>
+                <i style={{ background: COLOR_HEX[COLORS[ms.length + i]] }}>{ms.length + i + 1}</i>
+              </span>
               <b>🤖 CPU {i + 1}</b>
             </li>
           ))}
@@ -1291,12 +1332,84 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     )
   }
 
+  // ---------- むしを えらぼう（1だいで みんな） ----------
+  if (phase === 'select') {
+    return (
+      <SugorokuSelect
+        key={`${humans}-${cpuN}`}
+        humans={humans}
+        cpus={cpuN}
+        onBack={() => setPhase('count')}
+        onReady={(slots) => void start(slots)}
+      />
+    )
+  }
+
+  // ---------- あそぶ 人数・コンピューターの 人数 ----------
+  if (phase === 'count') {
+    const cpuMax = 4 - humans
+    const cpu = Math.min(cpuN, cpuMax)
+    return (
+      <div className="sg-setup sg-count">
+        <h2 className="sg-count-title">なんにんで あそぶ？</h2>
+        <section className="sg-box">
+          <h3>① あそぶ 人の かず</h3>
+          <div className="sg-count-row">
+            {[1, 2, 3, 4].map((n) => (
+              <button
+                key={n}
+                type="button"
+                className={`sg-count-btn${humans === n ? ' on' : ''}`}
+                onClick={() => {
+                  sfx.tap()
+                  setHumans(n)
+                  if (cpuN > 4 - n) setCpuN(4 - n)
+                }}
+              >
+                <b>{n}</b>
+                <small>人</small>
+              </button>
+            ))}
+          </div>
+          {humans > 1 && <p className="sg-count-note">1だいの きかいを じゅんばんに つかって あそぶよ</p>}
+        </section>
+        <section className="sg-box">
+          <h3>② コンピューターの かず</h3>
+          <div className="sg-count-row">
+            {Array.from({ length: cpuMax + 1 }, (_, n) => (
+              <button key={n} type="button" className={`sg-count-btn cpu${cpu === n ? ' on' : ''}`} onClick={() => (sfx.tap(), setCpuN(n))}>
+                <b>{n}</b>
+                <small>{n ? '🤖' : 'なし'}</small>
+              </button>
+            ))}
+          </div>
+          <p className="sg-count-note">
+            ぜんぶで <b>{humans + cpu}人</b>（あそぶ 人 {humans}・コンピューター {cpu}）
+          </p>
+        </section>
+        <button
+          className="btn btn-primary sg-start"
+          onClick={() => {
+            sfx.nav()
+            setCpuN(cpu)
+            setPhase('select')
+          }}
+        >
+          ▶ むしを えらぶ
+        </button>
+        <button className="btn btn-ghost sg-help-btn" onClick={() => (sfx.tap(), setPhase('setup'))}>
+          ← もどる
+        </button>
+      </div>
+    )
+  }
+
   if (phase === 'setup') {
     return (
       <div className="sg-setup">
         <div className="sg-seg sg-mode">
           <button type="button" className={mode === 'solo' ? 'on' : ''} onClick={() => (sfx.tap(), setMode('solo'), setNotice(null))}>
-            🤖 コンピューターと
+            🏠 この きかいで
           </button>
           <button type="button" className={mode === 'net' ? 'on' : ''} onClick={() => (sfx.tap(), setMode('net'), setNotice(null))}>
             📡 つうしんで（4人まで）
@@ -1317,72 +1430,57 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             ))}
           </div>
         </section>
-        {mode === 'solo' && (
-          <section className="sg-box">
-            <h3>コンピューターの 人数</h3>
-            <div className="sg-seg">
-              {[1, 2, 3].map((n) => (
-                <button key={n} type="button" className={cpuN === n ? 'on' : ''} onClick={() => (sfx.tap(), setCpuN(n))}>
-                  {n}人
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-        <section className="sg-box">
-          <h3>
-            あいぼうの 虫を えらぼう
-            <button type="button" className="sg-link" onClick={() => (sfx.tap(), setCands(shuffle(deck).slice(0, 6)), setPartner(null))}>
-              🔄 ほかの 虫
-            </button>
-          </h3>
-          <div className="sg-cands">
-            {cands.map((c) => {
-              const sk = skillOf(c.order)
-              return (
-                <button
-                  key={c.key}
-                  type="button"
-                  className={`sg-cand${partner?.key === c.key ? ' on' : ''}`}
-                  onClick={() => (sfx.tap(), setPartner(c))}
-                >
-                  <PaperCard card={c} photo={photoOf(c)} width={wide ? 132 : 104} />
-                  <span className="sg-skill">
-                    <b>{sk.name}</b>
-                    {sk.desc}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        </section>
         {mode === 'solo' ? (
-          <button className="btn btn-primary sg-start" disabled={!partner} onClick={() => void start()}>
-            {partner ? `${partner.name}と しゅっぱつ！` : 'あいぼうを えらんでね'}
+          <button className="btn btn-primary sg-start" onClick={() => (sfx.nav(), setPhase('count'))}>
+            ▶ つぎへ（あそぶ 人数を きめる）
           </button>
         ) : (
-          <section className="sg-box sg-netbox">
-            <h3>あなたの なまえ</h3>
-            <input
-              className="net-battle-input"
-              value={name}
-              maxLength={10}
-              placeholder="なまえ（10もじまで）"
-              onChange={(e) => {
-                setName(e.target.value)
-                saveStr(NAME_KEY, e.target.value)
-              }}
-            />
-            <button className="btn btn-primary sg-start" disabled={busy || !partner} onClick={() => void doCreate()}>
-              🆕 へやを つくる
-            </button>
-            <h3>ともだちの へやに はいる</h3>
-            <RoomWordInput value={codeInput} onChange={setCodeInput} />
-            <button className="btn sg-start" disabled={busy || !partner} onClick={() => void doJoin()}>
-              {busy ? 'じゅんびちゅう…' : '🔑 はいる'}
-            </button>
-            {!partner && <p className="sg-lobby-wait">さきに あいぼうを えらんでね</p>}
-          </section>
+          <>
+            <section className="sg-box">
+              <h3>あなたの 虫を えらぼう</h3>
+              <CharGrid
+                cols={wide ? 5 : vp.w >= 560 ? 5 : 4}
+                cardW={Math.min(120, ((wide ? Math.min(vp.w, 900) : vp.w) - 60) / (wide || vp.w >= 560 ? 5 : 4))}
+                marksOf={(id) => (id === myChar ? [{ short: 'あなた', hex: SLOT_HEX.red }] : [])}
+                popId={myChar}
+                popN={pickPop}
+                rouletteId={null}
+                disabledOf={() => false}
+                onPick={(id) => {
+                  sfx.discover()
+                  setMyChar(id)
+                  setPickPop((n) => n + 1)
+                }}
+              />
+              {myChar && (
+                <p className="sg-count-note">
+                  <b>{charOf(myChar).name}</b>（{charOf(myChar).order}）とくいわざ：<b>{charSkill(myChar).name}</b>…{charSkill(myChar).desc}
+                </p>
+              )}
+            </section>
+            <section className="sg-box sg-netbox">
+              <h3>あなたの なまえ</h3>
+              <input
+                className="net-battle-input"
+                value={name}
+                maxLength={10}
+                placeholder="なまえ（10もじまで）"
+                onChange={(e) => {
+                  setName(e.target.value)
+                  saveStr(NAME_KEY, e.target.value)
+                }}
+              />
+              <button className="btn btn-primary sg-start" disabled={busy || !partner} onClick={() => void doCreate()}>
+                🆕 へやを つくる
+              </button>
+              <h3>ともだちの へやに はいる</h3>
+              <RoomWordInput value={codeInput} onChange={setCodeInput} />
+              <button className="btn sg-start" disabled={busy || !partner} onClick={() => void doJoin()}>
+                {busy ? 'じゅんびちゅう…' : '🔑 はいる'}
+              </button>
+              {!partner && <p className="sg-lobby-wait">さきに 虫を えらんでね</p>}
+            </section>
+          </>
         )}
         {notice && <p className="story-notice">{notice}</p>}
         <button className="btn btn-ghost sg-help-btn" onClick={() => (sfx.tap(), setHelp(true))}>
@@ -1397,14 +1495,52 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
   if (phase === 'result' && results) {
     return (
       <div className="sg-result">
+        <div className="sg-confetti" aria-hidden>
+          {Array.from({ length: 36 }, (_, i) => (
+            <i
+              key={i}
+              style={{
+                left: `${(i * 37) % 100}%`,
+                animationDelay: `${(i % 12) * 0.25}s`,
+                animationDuration: `${2.6 + (i % 5) * 0.4}s`,
+                background: ['#ff5d5d', '#ffd23f', '#4fc3f7', '#7bd46b', '#ff9ad5', '#b388ff'][i % 6],
+              }}
+            />
+          ))}
+        </div>
         <h2>🏆 けっか はっぴょう</h2>
+        <div className="sg-winner" style={{ borderColor: COLOR_HEX[results[0].p.color] }}>
+          <span className="sg-crown">👑</span>
+          <span className="sg-winner-face" style={{ borderColor: COLOR_HEX[results[0].p.color] }}>
+            <img src={charToken(results[0].p.char)} alt="" />
+          </span>
+          <b className="sg-winner-name">{results[0].p.name}</b>
+          <small>
+            {results[0].p.cpu ? '🤖' : '🙂'}
+            {results[0].p.tag}・{results[0].total}てん・🐛{results[0].p.cage.length}ひき
+          </small>
+          <span className="sg-kirakira">✨ 1い おめでとう！ ✨</span>
+        </div>
         <ol className="sg-rank">
           {results.map((r, i) => (
-            <li key={r.p.id} className={r.p === me || (net ? r.p.uid === net.uid : r.p.id === 0) ? 'me' : ''}>
+            <li
+              key={r.p.id}
+              className={(net ? r.p.uid === net.uid : !r.p.cpu) ? 'me' : ''}
+              style={{ borderLeft: `6px solid ${COLOR_HEX[r.p.color]}` }}
+            >
               <div className="sg-rank-head">
-                <span className="sg-rank-no">{i + 1}</span>
-                <img src={asset(`piece-${r.p.color}.webp`)} alt="" />
-                <b>{r.p.name}</b>
+                <span className={`sg-rank-no r${i + 1}`}>{i + 1}</span>
+                <span className="sg-pface" style={{ borderColor: COLOR_HEX[r.p.color] }}>
+                  <img src={charToken(r.p.char)} alt="" />
+                  <i style={{ background: COLOR_HEX[r.p.color] }}>{r.p.id + 1}</i>
+                </span>
+                <b>
+                  {r.p.name}
+                  <small className="sg-rank-sub">
+                    {r.p.cpu ? '🤖' : '🙂'}
+                    {r.p.tag}・🐛{r.p.cage.length}ひき
+                  </small>
+                </b>
                 <span className="sg-rank-total">{r.total}てん</span>
               </div>
               <ul>
@@ -1423,7 +1559,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
             </li>
           ))}
         </ol>
-        <p className="sg-get">🎁 虫ポイント ＋{(net ? results[0].p.uid === net.uid : results[0].p.id === 0) ? 10 : 5}</p>
+        <p className="sg-get">🎁 虫ポイント ＋{(net ? results[0].p.uid === net.uid : !results[0].p.cpu) ? 10 : 5}</p>
         <div className="sg-result-btns">
           <button className="btn btn-primary" onClick={() => (leaveNet(), setPhase('setup'))}>
             {net ? 'おわる' : 'もういちど'}
@@ -1455,6 +1591,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           center={cur.pos}
           zoom={zoom}
           onToggle={() => setZoom((z) => !z)}
+          curId={cur.id}
         />
       </div>
       <div className="sg-right">
@@ -1484,18 +1621,34 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         </div>
         <ul className="sg-players">
           {g.players.map((p) => (
-            <li key={p.id} className={p === cur ? 'cur' : ''}>
-              <img src={asset(`piece-${p.color}.webp`)} alt="" />
+            <li
+              key={p.id}
+              className={`${p === cur ? 'cur' : ''}${p.done ? ' done' : ''}`}
+              style={{
+                borderColor: COLOR_HEX[p.color],
+                ...(p === cur ? { boxShadow: `0 0 0 2px ${COLOR_HEX[p.color]}, 0 0 12px ${COLOR_HEX[p.color]}` } : {}),
+              }}
+            >
+              <span className="sg-pface" style={{ borderColor: COLOR_HEX[p.color] }}>
+                <img src={charToken(p.char)} alt="" />
+                <i style={{ background: COLOR_HEX[p.color] }}>{p.id + 1}</i>
+              </span>
               <span className="sg-pname">
-                <b>{p.name}</b>
+                <b>
+                  {p === cur && '▶ '}
+                  {p.name}
+                </b>
                 <small>
-                  {p.partner.name}・{p.skill.name}
+                  {p.cpu ? '🤖' : '🙂'}
+                  {p.tag}・{p.skill.name}
                   {p.skill.uses > 0 && `（あと${p.usesLeft}）`}
                 </small>
               </span>
               <span className="sg-pstat">
-                {p.done ? `ゴール ${p.place + 1}ばん` : p.skip ? 'おやすみ' : g.laps > 1 ? `${p.lap + 1}しゅうめ` : ''}
-                <b>🐛{p.cage.length}</b>
+                {p.done ? `🏁 ゴール ${p.place + 1}ばん` : p.skip ? 'おやすみ' : g.laps > 1 ? `${p.lap + 1}しゅうめ` : ''}
+                <b>
+                  ⭐{scoreOf(p.cage, p.done ? p.place : 9, p.pts).total} 🐛{p.cage.length}
+                </b>
               </span>
             </li>
           ))}
@@ -1532,7 +1685,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
         </div>
         <div className="sg-cage">
           <div className="sg-cage-title">
-            あなたの むしかご
+            {net || g.players.filter((x) => !x.cpu).length < 2 ? 'あなたの' : `${me.name}の`} むしかご
             <span>
               {me.cage.length} / {CAGE_MAX}
             </span>
@@ -1635,7 +1788,7 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
     if (p.kind === 'roll')
       return (
         <div className="sg-ev">
-          <p className="sg-ev-title">あなたの ばん！</p>
+          <p className="sg-ev-title">{cur!.name}の ばん！</p>
           <div className="sg-btns">
             <button className="btn btn-primary sg-big" onClick={() => answer('roll')}>
               🎲 サイコロを ふる
