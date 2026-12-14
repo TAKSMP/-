@@ -1954,7 +1954,13 @@ export function SugorokuPage({ bugs, deck: deckChoice, onChangeDeck }: Props) {
           <div className="sg-btns col">
             {p.quiz.choices.map((ch, i) => (
               <button key={i} className="btn sg-choice quiz" disabled={!canAnswer || !!p.cpu} onClick={() => answer(i)}>
-                {p.quiz.ruby ? <Ruby text={ch} /> : ch}
+                {p.quiz.ruby ? (
+                  <span className="sg-choice-txt">
+                    <Ruby text={ch} />
+                  </span>
+                ) : (
+                  ch
+                )}
               </button>
             ))}
           </div>

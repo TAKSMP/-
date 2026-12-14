@@ -1300,3 +1300,9 @@
   color: #6b4b00;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
 }
+/* ふりがな つきの せんたくし：1つの ぶんしょうとして ならべる（たてに ばらけない） */
+.sg-choice-txt {
+  display: block;
+  text-align: center;
+  line-height: 1.8;
+}
