@@ -7,6 +7,42 @@ import { latestCaughtAt } from '../lib/storage'
 import type { BugPatch } from '../lib/storage'
 import { countHiki } from '../lib/format'
 import { sfx } from '../lib/sound'
+import { WorldZukan } from '../components/WorldZukan'
+
+const BOOK_KEY = 'chomushi.zukanBook.v1'
+type Book = 'mine' | 'world'
+function loadBook(): Book {
+  try {
+    return localStorage.getItem(BOOK_KEY) === 'world' ? 'world' : 'mine'
+  } catch {
+    return 'mine'
+  }
+}
+
+// つかまえた ずかん／しらべた ずかん の きりかえ
+function BookTabs({ book, onChange }: { book: Book; onChange: (b: Book) => void }) {
+  return (
+    <div className="zk-tabs">
+      {(['mine', 'world'] as Book[]).map((b) => (
+        <button
+          key={b}
+          className={'zk-tab' + (book === b ? ' on' : '')}
+          onClick={() => {
+            sfx.tap()
+            onChange(b)
+            try {
+              localStorage.setItem(BOOK_KEY, b)
+            } catch {
+              /* ほぞん できなくても OK */
+            }
+          }}
+        >
+          {b === 'mine' ? '📸 つかまえた ずかん' : '🌍 しらべた ずかん'}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 interface Props {
   bugs: CaughtBug[]
@@ -37,6 +73,7 @@ export function ZukanPage({
     : null
   // ひらいている目（null=もくじ画面）
   const [openOrder, setOpenOrder] = useState<string | null>(null)
+  const [book, setBook] = useState<Book>(loadBook)
 
   // 目ごとの発見数（30分類＋その他）
   const { counts, otherCount } = useMemo(() => {
@@ -73,6 +110,20 @@ export function ZukanPage({
   function open(name: string) {
     sfx.tap()
     setOpenOrder(name)
+  }
+
+  // --- しらべた ずかん ---
+  if (book === 'world') {
+    return (
+      <div className="page zukan">
+        <header className="page-head">
+          <h1>📖 むし図鑑</h1>
+          <p className="sub">しらべた せかいの 虫たち</p>
+        </header>
+        <BookTabs book={book} onChange={setBook} />
+        <WorldZukan />
+      </div>
+    )
   }
 
   // --- 目の中身（虫のいちらん） ---
@@ -129,6 +180,7 @@ export function ZukanPage({
         <h1>📖 むし図鑑</h1>
         <p className="sub">きみが みつけた虫の きろく</p>
       </header>
+      <BookTabs book={book} onChange={setBook} />
 
       <div className="zukan-count">🎒 {countHiki(bugs.length)} あつめたよ</div>
 

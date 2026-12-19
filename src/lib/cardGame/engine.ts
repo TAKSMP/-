@@ -606,7 +606,7 @@ class Ctx {
         if (m.plusLate && this.st.acted.includes(t.uid)) v += m.plusLate
         if (m.plusFoeUlt && t.card.moves.some((x) => x.ultimate)) v += m.plusFoeUlt
         v = Math.max(5, v + 5 * f.chips.attack - 5 * t.chips.defense)
-        if (crit) v += r5(v / 2, 0)
+        if (crit) v += m.critPlus ?? r5(v / 2, 0)
         sum += this.damage(t, v, f, hits > 1 ? undefined : '', hits > 1)
       }
       if (hits > 1 && sum > 0) this.ev({ t: `${N(t)}に ごうけい ${sum}ダメージ！`, g: [t.uid], n: sum, fx: 'hit' })

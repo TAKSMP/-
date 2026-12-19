@@ -70,6 +70,7 @@ export interface CaughtBug {
   corrected: boolean // ユーザーが訂正したことがあるか
   battle?: BattleStats // バトル用ステータス（未設定なら レア度から自動生成）
   giftFrom?: string // ともだちから もらった 虫なら、おくってくれた ひとの なまえ
+  world?: boolean // しらべた ずかん（せかいの こんちゅう）の 虫。ほぞん しない
 }
 
 // 保存するときの入力（1回ぶんの撮影＋判定内容）

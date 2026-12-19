@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { DeckPicker } from '../components/DeckPicker'
 import { saveDeckChoice, type DeckChoice } from '../lib/cardGame/printed'
+import { withWorldFriends } from '../lib/world'
+import { cageOf, loadStory } from '../lib/story'
 import type { CaughtBug } from '../types'
 import { QuizPage } from './QuizPage'
 import { BattleQuizPage } from './BattleQuizPage'
@@ -159,7 +161,7 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
 
   // ちょうむしショップ（虫ポイントで アメ・まきものと こうかん）
   if (game === 'shop') {
-    return frame(null, 'ゲーム', null, <ShopPage bugs={bugs} onGoCapture={onGoCapture} />)
+    return frame(null, 'ゲーム', null, <ShopPage bugs={withWorldFriends(bugs, cageOf(loadStory()))} onGoCapture={onGoCapture} />)
   }
 
   if (game === 'quiz') {
@@ -222,7 +224,7 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
       'storyMenu',
       'ストーリー',
       header(<>🥋 わざ<ruby>道場<rt>どうじょう</rt></ruby></>, 'えいごを がんばって つよくなろう！'),
-      <DojoPage bugs={bugs} />,
+      <DojoPage bugs={withWorldFriends(bugs, cageOf(loadStory()))} />,
     )
   }
 
@@ -232,7 +234,7 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
       'storyMenu',
       'ストーリー',
       header('🌺 わざ道場（おとな）', 'ハワイ旅行で つかう 英会話'),
-      <DojoPage bugs={bugs} variant="adult" />,
+      <DojoPage bugs={withWorldFriends(bugs, cageOf(loadStory()))} variant="adult" />,
     )
   }
 
@@ -242,7 +244,7 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
       'storyMenu',
       'ストーリー',
       header(<>🦋 チョウチョちゃん<ruby>道場<rt>どうじょう</rt></ruby></>, 'さいきょうわざより つよい わざを おぼえよう！'),
-      <DojoPage bugs={bugs} chouchou />,
+      <DojoPage bugs={withWorldFriends(bugs, cageOf(loadStory()))} chouchou />,
     )
   }
 
@@ -278,7 +280,7 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
       'battleMenu',
       'バトル',
       header('⚔️ むしバトル', 'さいだい 4たい4！ わざ3つ・すばやさ・じょうたいいじょう つき'),
-      <BattlePage2 bugs={bugs} onGoCapture={onGoCapture} />,
+      <BattlePage2 bugs={withWorldFriends(bugs, cageOf(loadStory()))} onGoCapture={onGoCapture} />,
     )
   }
 

@@ -14,10 +14,11 @@ import RAW from '../../data/printedCards.json'
 import { MOVE_LIBRARY, SUPREME_MOVES, ULTIMATE_MOVES } from '../moveLibrary'
 import { availableCards, buildCard, convertMove, TIERS, type Card, type CardMove, type MoveKind, type Tier } from './cards'
 import { loadStory } from '../story'
+import { WORLD, worldPhotoUrl } from '../world'
 
 // zukan＝ずかんの 虫で つくる カード（ストーリーモードで そだてると R／SR／UR も つかえる）
-export type DeckChoice = 'shin' | 'mae' | 'both' | 'zukan'
-export const DECK_CHOICES: DeckChoice[] = ['shin', 'mae', 'both', 'zukan']
+export type DeckChoice = 'shin' | 'world' | 'mae' | 'both' | 'zukan'
+export const DECK_CHOICES: DeckChoice[] = ['shin', 'world', 'mae', 'both', 'zukan']
 
 interface RawMove {
   n: string // なまえ
@@ -52,6 +53,12 @@ export const DECK_INFO: Record<DeckChoice, { emoji: string; name: string; sub: s
     sub: 'うらめん あり',
     count: PRINTED.filter((c) => c.set === 'shin').length,
   },
+  world: {
+    emoji: '🌍',
+    name: 'せかいの こんちゅう',
+    sub: 'あたらしい シリーズ',
+    count: WORLD.length,
+  },
   mae: {
     emoji: '📦',
     name: 'まえの カード',
@@ -76,7 +83,7 @@ const DECK_KEY = 'chomushi.cardDeck.v1'
 export function loadDeckChoice(): DeckChoice {
   try {
     const v = localStorage.getItem(DECK_KEY)
-    return v === 'shin' || v === 'mae' || v === 'both' || v === 'zukan' ? v : 'shin'
+    return v === 'shin' || v === 'world' || v === 'mae' || v === 'both' || v === 'zukan' ? v : 'shin'
   } catch {
     return 'shin'
   }
@@ -185,7 +192,7 @@ export interface PrintedCard extends Card {
   photo: string // 紙の カードの しゃしん（URL）
   no: number // 紙の ばんごう
   of: number
-  set: 'shin' | 'mae'
+  set: 'shin' | 'mae' | 'world'
 }
 
 function photoUrl(path: string): string {
@@ -202,6 +209,7 @@ export const printedPhoto = (c: Card): string | undefined => (c as Partial<Print
 // えらんだ デッキの カード ぜんぶ（図鑑に おなじ なまえの 虫が いれば bugId は その 虫＝しゃしんが でる）
 export function printedDeck(choice: DeckChoice, bugs: CaughtBug[]): PrintedCard[] {
   if (choice === 'zukan') return []
+  if (choice === 'world') return worldDeck()
   const byName = new Map<string, CaughtBug>()
   for (const b of bugs) if (!byName.has(norm(b.name))) byName.set(norm(b.name), b)
   return PRINTED.filter((c) => choice === 'both' || c.set === choice).map((c) => {
@@ -224,6 +232,27 @@ export function printedDeck(choice: DeckChoice, bugs: CaughtBug[]): PrintedCard[
       set: c.set,
     }
   })
+}
+
+// せかいの こんちゅう シリーズ（121まい）。わざは カードと おなじ（すうじも そのまま）
+export function worldDeck(): PrintedCard[] {
+  return WORLD.map((w) => ({
+    key: `wc:${w.no}`,
+    bugId: w.id,
+    name: w.name,
+    order: w.order,
+    tier: w.tier,
+    hp: w.card.hp,
+    speed: w.card.speed,
+    basic: w.card.basic,
+    moves: w.card.moves.map((m) => ({ ...m })),
+    rarity: w.rarity,
+    habitat: w.habitat,
+    photo: worldPhotoUrl(w.photo),
+    no: w.rank,
+    of: WORLD.length,
+    set: 'world' as const,
+  }))
 }
 
 export const footNoOf = (c: Card): string | undefined => {

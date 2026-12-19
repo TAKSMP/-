@@ -6,6 +6,7 @@
 //  ・おぼえた かどうかは この たんまつの ブラウザに のこる
 // =============================================================
 import { MOVE_LIBRARY, MOVE_PATTERNS, ULTIMATE_MOVES, type LibraryMove } from './moveLibrary'
+import { WORLD_MOVES } from './world'
 
 // 引き継ぎバックアップ（storage.ts）からも 直接 よみかきする ので export する
 export const MOVEDEX_KEY = 'chomushi.movedex.v1'
@@ -40,7 +41,7 @@ export interface DexEntry {
 }
 
 // ぜんぶの わざを No.つきで
-export const DEX: DexEntry[] = [...MOVE_LIBRARY, ...ULTIMATE_MOVES].map((move, i) => ({
+export const DEX: DexEntry[] = [...MOVE_LIBRARY, ...ULTIMATE_MOVES, ...WORLD_MOVES].map((move, i) => ({
   no: i + 1,
   move,
   group: groupOf(move),

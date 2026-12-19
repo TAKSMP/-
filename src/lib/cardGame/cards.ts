@@ -69,6 +69,7 @@ export interface CardMove {
   hits?: [number, number] // れんぞく（おなじ かずなら きまった かいすう、ちがえば サイコロ）
   missOn?: number // サイコロが この め いかなら はずれ（0/なし = かならず あたる）
   crit?: boolean // 🎲6 で きゅうしょ（ダメージ ＋はんぶん）
+  critPlus?: number // きゅうしょの ときに たす かず（せかいの こんちゅうの カード。なければ ＋はんぶん）
   charge?: 'hide' | 'hold' // 【かくれる】【ためる】
   rest?: boolean // 【やすみ】
   delay?: number // ⏳ この ラウンドかず あとに あたる

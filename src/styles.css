@@ -8364,3 +8364,32 @@ body.race-full .points-pop {
 .moveinfo .movedex-detail {
   text-align: left;
 }
+
+/* ===== ずかん：つかまえた／しらべた の きりかえ ===== */
+.zk-tabs { display: flex; gap: 8px; margin: 4px 0 12px; }
+.zk-tab { flex: 1; padding: 10px 6px; border-radius: 14px; border: 2px solid #cfe3c8; background: #fff; font-weight: 800; font-size: 15px; color: #4b6b45; }
+.zk-tab.on { background: #4caf50; border-color: #4caf50; color: #fff; box-shadow: 0 2px 0 #2e7d32; }
+.wz-lead { font-size: 14px; color: #556; margin: 0 0 10px; line-height: 1.6; }
+.wz-badge { position: absolute; top: 6px; left: 6px; font-size: 12px; font-weight: 900; padding: 1px 7px; border-radius: 8px; color: #fff; background: #7d8894; }
+.wz-badge.wz-UR, .wz-tier.wz-UR { background: linear-gradient(90deg, #ff6b8b, #ffb347, #7be0a0, #6ec6ff, #a68bff); color: #fff; }
+.wz-badge.wz-SR, .wz-tier.wz-SR { background: #c08d06; color: #fff; }
+.wz-badge.wz-R, .wz-tier.wz-R { background: #7d8894; color: #fff; }
+.wz-badge.wz-N, .wz-tier.wz-N { background: #5b9b5e; color: #fff; }
+.wz-body { padding: 4px 4px 8px; }
+.wz-tier { display: inline-block; font-size: 12px; font-weight: 900; padding: 2px 10px; border-radius: 10px; }
+.wz-name { margin: 6px 0 0; font-size: 24px; }
+.wz-sci { font-style: italic; color: #777; font-size: 13px; margin-bottom: 4px; }
+.wz-meta { margin: 6px 0; }
+.wz-fact { font-size: 15px; line-height: 1.7; margin: 8px 0; }
+.wz-friend { background: #e8f5e9; border-radius: 10px; padding: 8px 10px; font-weight: 800; color: #2e7d32; }
+.wz-hint { background: #fff8e1; border-radius: 10px; padding: 8px 10px; font-size: 13px; color: #8a6d1d; }
+.wz-h3 { margin: 14px 0 6px; font-size: 16px; }
+.wz-moves { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.wz-moves li { background: #f6f8f5; border-radius: 10px; padding: 7px 10px; display: flex; flex-direction: column; gap: 2px; }
+.wz-moves li.ult { background: #fff6d6; border: 1px solid #f0d77a; }
+.wz-mv-name { font-weight: 800; font-size: 15px; }
+.wz-mv-name small { font-weight: 600; color: #a07b00; margin-left: 4px; }
+.wz-mv-desc { font-size: 13px; color: #555; }
+.wz-credit { margin-top: 12px; font-size: 11px; color: #999; }
+.wz-credit a { color: #888; }
+.story-enc-world { display: block; margin-top: 4px; font-size: 13px; font-weight: 800; color: #1565c0; background: #e3f2fd; border-radius: 10px; padding: 3px 10px; }

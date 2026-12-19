@@ -7,7 +7,7 @@
 //  ⑤ゴールで ステージクリア
 // =============================================================
 import { countHiki } from '../lib/format'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CaughtBug } from '../types'
 import { mainPhoto } from '../lib/storage'
 import { makeFighter, type Fighter } from '../lib/battleEngine'
@@ -20,6 +20,10 @@ import { forgetFieldPosition, WorldMap } from '../components/WorldMap'
 import { CatchChallenge } from '../components/CatchChallenge'
 import { fieldForPlace, fieldsInList, publicUrl, type FieldDef } from '../data/fields'
 import { bugsForField } from '../lib/fieldBugs'
+import { randomWorldBug, worldCaught } from '../lib/world'
+
+// つるせ などで せかいの こんちゅうに であう かくりつ
+const WORLD_ENCOUNTER_CHANCE = 0.45
 import { assignEncounters } from '../data/encounters'
 import { findEncounter } from '../data/encounters'
 import { sfx } from '../lib/sound'
@@ -139,7 +143,9 @@ interface CandyReward {
 // ちょうちょちゃんビルに たどりつくと、ふしぎなアメ 3こ ぶん レベルを あげられる
 const BUILDING_LEVEL_UPS = 3
 
-export function StoryPage({ bugs, onGoCapture }: Props) {
+export function StoryPage({ bugs: ownBugs, onGoCapture }: Props) {
+  // しらべた ずかん（せかいの こんちゅう）の 虫も いっしょに あつかう（さがす ときは bugs から）
+  const bugs = useMemo(() => [...ownBugs, ...worldCaught()], [ownBugs])
   const [phase, setPhase] = useState<Phase>('pickBug')
   const [mapMode, setMapMode] = useState<MapMode>('quest')
   const [myBug, setMyBug] = useState<CaughtBug | null>(null)
@@ -199,6 +205,11 @@ export function StoryPage({ bugs, onGoCapture }: Props) {
   const popCelebration = () => setCelebrations((q) => q.slice(1))
   const [notice, setNotice] = useState<string | null>(null)
   const moveTimer = useRef<number | null>(null)
+  // つかえる 虫：つかまえた 虫 ＋ なかまに した せかいの こんちゅう
+  const usable = useMemo(() => {
+    const cage = new Set(cageOf(save))
+    return bugs.filter((b) => !b.world || cage.has(b.id))
+  }, [bugs, save])
 
   useEffect(() => {
     return () => {
@@ -215,9 +226,9 @@ export function StoryPage({ bugs, onGoCapture }: Props) {
     setCandyLeftover(null)
   }, [candyLeftover, victory, celebrations.length, recruit])
 
-  const places = storyPlaces(bugs)
+  const places = storyPlaces(ownBugs)
 
-  if (bugs.length < 2) {
+  if (usable.length < 2) {
     return (
       <div className="battle-empty">
         <div className="quiz-start-emoji">🗺️🐛</div>
@@ -372,8 +383,11 @@ export function StoryPage({ bugs, onGoCapture }: Props) {
   // あるいていて むしに であった
   function fieldEncounter() {
     if (!field) return
-    const pool = bugsForField(field.id, bugs)
-    if (pool.length === 0) {
+    const own = bugsForField(field.id, ownBugs)
+    // あるく 大きい マップ（つるせ など）では、せかいの こんちゅうにも であう
+    const withWorld = field.engine === 'world'
+    const pool = own
+    if (pool.length === 0 && !withWorld) {
       setNotice('この マップに 出る むしが きまっていないよ（せっていで えらべます）')
       return
     }
@@ -385,7 +399,11 @@ export function StoryPage({ bugs, onGoCapture }: Props) {
             Math.min(MAX_LEVEL, levelOf(save, myBug.id).level + Math.floor(Math.random() * 4) - 2),
           )
         : 1
-    const enemy = pool[Math.floor(Math.random() * pool.length)]
+    const pickOne = () =>
+      withWorld && (own.length === 0 || Math.random() < WORLD_ENCOUNTER_CHANCE)
+        ? randomWorldBug()
+        : own[Math.floor(Math.random() * own.length)]
+    const enemy = pickOne()
     const [encId] = assignEncounters([enemy.order], `f${Math.random()}`)
     const level = pickLevel()
     // 大きい あるく マップ（つるせ）では、たまに 2〜4ひき いっしょに であう
@@ -400,7 +418,7 @@ export function StoryPage({ bugs, onGoCapture }: Props) {
             : r < QUAD_ENCOUNTER_CHANCE + TRIPLE_ENCOUNTER_CHANCE + DOUBLE_ENCOUNTER_CHANCE
               ? 2
               : 1
-    const rand = () => pool[Math.floor(Math.random() * pool.length)]
+    const rand = pickOne
     const ally = groupSize >= 2 ? rand() : null
     const moreAllies = Array.from({ length: Math.max(0, groupSize - 2) }, () => ({ bugId: rand().id, level: pickLevel() }))
     setEncounterCell({
@@ -975,7 +993,7 @@ export function StoryPage({ bugs, onGoCapture }: Props) {
           えらんだ虫で マップを すすむよ。たおすと <b>レベル</b> が あがって つよくなる！
         </p>
         <BugPicker
-          bugs={bugs}
+          bugs={usable}
           onPick={pickBug}
           renderCard={(b) => {
             const lv = levelOf(save, b.id)
@@ -1062,7 +1080,7 @@ export function StoryPage({ bugs, onGoCapture }: Props) {
               {Array.from({ length: QUEST_MAPS }, (_, i) => {
                 const id = questId(i)
                 const open = questUnlocked(save, i)
-                const st = buildQuestStage(bugs, i)
+                const st = buildQuestStage(ownBugs, i)
                 const done = (save.cleared[id] ?? []).length
                 const goal = !!save.goal[id]
                 const maxLv = Math.max(...st.cells.map((c) => c.level ?? 0))
@@ -1122,7 +1140,7 @@ export function StoryPage({ bugs, onGoCapture }: Props) {
               <div className="story-map-list">
                 {places.map((p) => {
                   const walkable = fieldForPlace(p.place)
-                  const st = buildStage(bugs, p.place)
+                  const st = buildStage(ownBugs, p.place)
                   const done = (save.cleared[st.id] ?? []).length
                   const goal = !!save.goal[st.id]
                   return (
@@ -1298,7 +1316,7 @@ export function StoryPage({ bugs, onGoCapture }: Props) {
                 </>
               )}
               <ul className="story-cage-list">
-                {bugs.map((b) => (
+                {usable.map((b) => (
                   <li key={b.id}>
                     <img src={mainPhoto(b)} alt={b.name} />
                     <span className="story-cage-name">
@@ -1430,6 +1448,11 @@ export function StoryPage({ bugs, onGoCapture }: Props) {
                 {enemy.name}
                 {lv > 1 && <b> Lv{lv}</b>}
               </span>
+              {enemy.world && (
+                <span className="story-enc-world">
+                  🌍 せかいの こんちゅう{cageOf(save).includes(enemy.id) ? '' : '！ なかまに できるかも'}
+                </span>
+              )}
             </div>
           )}
           {encounterCell.encounterMode === 'catch' ? (
@@ -1631,7 +1654,7 @@ export function StoryPage({ bugs, onGoCapture }: Props) {
           {hasNext && (
             <button
               className="btn btn-big btn-primary"
-              onClick={() => openStage(buildQuestStage(bugs, questIndex + 1))}
+              onClick={() => openStage(buildQuestStage(ownBugs, questIndex + 1))}
             >
               つぎの ステージへ ▶
             </button>

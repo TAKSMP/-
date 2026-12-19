@@ -10,6 +10,7 @@ import type { CaughtBug, SpecialMoveV2 } from '../types'
 import { battleStatsV2, tagsOf, usesFor } from './battleSetup'
 import { MOVE_LIBRARY, SUPREME_MOVES, ULTIMATE_MOVES } from './moveLibrary'
 import { assignEncounters } from '../data/encounters'
+import { isWorldId, worldUltimate } from './world'
 import { TONE_COUNT } from '../components/ParkScene'
 
 // 引き継ぎバックアップ（storage.ts）からも 直接 よみかきする ので export する
@@ -912,6 +913,11 @@ export function ultimateMoveFor(
   known: SpecialMoveV2[],
 ): SpecialMoveV2 | null {
   const knownIds = new Set(known.map((m) => m.id))
+  // せかいの こんちゅうは その虫の ための さいきょうわざが あれば それを おぼえる
+  if (isWorldId(bug.id)) {
+    const own = worldUltimate(bug.id, group)
+    if (own && !knownIds.has(own.id)) return own
+  }
   const pool = ULTIMATE_MOVES.filter((m) => m.ultimate === group && !knownIds.has(m.id))
   if (pool.length === 0) return null
   const tags = tagsOf(bug)
