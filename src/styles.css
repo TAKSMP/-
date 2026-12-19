@@ -8393,3 +8393,12 @@ body.race-full .points-pop {
 .wz-credit { margin-top: 12px; font-size: 11px; color: #999; }
 .wz-credit a { color: #888; }
 .story-enc-world { display: block; margin-top: 4px; font-size: 13px; font-weight: 800; color: #1565c0; background: #e3f2fd; border-radius: 10px; padding: 3px 10px; }
+
+/* ===== ☁️ クラウドに あずける ===== */
+.cloud-code { margin: 8px 0; padding: 10px; border-radius: 12px; background: #e3f2fd; text-align: center; font-size: 15px; }
+.cloud-code b { display: block; font-size: 28px; letter-spacing: 3px; color: #1565c0; font-family: ui-monospace, monospace; }
+.cloud-h4 { margin: 14px 0 6px; font-size: 15px; }
+.cloud-restore { display: flex; gap: 8px; }
+.cloud-input { flex: 1; min-width: 0; font-size: 20px; letter-spacing: 2px; text-transform: uppercase; padding: 8px 10px; border-radius: 10px; border: 2px solid #cfd8dc; font-family: ui-monospace, monospace; }
+.cloud-versions { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.cloud-versions li { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #f5f7f8; border-radius: 10px; padding: 6px 8px; font-size: 13px; }

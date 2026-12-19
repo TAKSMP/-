@@ -2,6 +2,7 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import { MoveDexModal } from './MoveDexModal'
 import { FieldBugsModal } from './FieldBugsModal'
 import { ChildLockSettings } from './ChildLockSettings'
+import { CloudSaveSection } from './CloudSaveSection'
 import { sfx } from '../lib/sound'
 import type { CaughtBug } from '../types'
 import {
@@ -234,6 +235,8 @@ export function SettingsModal({ onClose, onChanged, onDataRestored, designTheme,
             </>
           )}
         </section>
+
+        <CloudSaveSection onDataRestored={onDataRestored} />
 
         <section className="settings-backup">
           <h3>📦 データのバックアップ</h3>

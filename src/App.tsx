@@ -11,6 +11,7 @@ import {
 } from './lib/storage'
 import type { BugPatch } from './lib/storage'
 import { saveZukan } from './lib/storage'
+import { askPersist, startAutoCloudSave } from './lib/cloudSave'
 import { compressImage, dataUrlBytes } from './lib/image'
 import { CapturePage } from './pages/CapturePage'
 import { GiftPage } from './pages/GiftPage'
@@ -107,6 +108,9 @@ export default function App() {
   // さいしょに図鑑データをよみこむ。
   // ついでに、大きすぎる写真を小さくしなおして容量を節約する（1回だけ）。
   useEffect(() => {
+    // データが じどうで けされない ように おねがいして、クラウドにも じどうで あずける
+    askPersist()
+    startAutoCloudSave()
     const loaded = loadZukan()
     setBugs(loaded)
     recompressBugs(loaded).then((next) => {
