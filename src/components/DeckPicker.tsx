@@ -6,22 +6,16 @@ import type { CaughtBug } from '../types'
 import { sfx } from '../lib/sound'
 import { DECK_CHOICES, DECK_INFO, deckCards, loadDeckChoice, type DeckChoice } from '../lib/cardGame/printed'
 import { CardBack } from './CardView'
-import { worldPhotoUrl } from '../lib/world'
 import './DeckPicker.css'
 
 function Backs({ d }: { d: DeckChoice }) {
   const w = 34
   if (d === 'zukan') return <span className="dp-backs zukan">📖</span>
-  if (d === 'world')
-    return (
-      <span className="dp-backs world">
-        <img src={worldPhotoUrl('world/back.jpg')} alt="" style={{ width: w, height: (w * 88) / 63, borderRadius: 3, objectFit: 'cover' }} />
-      </span>
-    )
+  if (d === 'world') return <CardBack width={w} world />
   return (
     <span className={`dp-backs ${d}`}>
       {(d === 'mae' || d === 'both') && <span className="dp-white" style={{ width: w, height: (w * 88) / 63 }} />}
-      {(d === 'shin' || d === 'both') && <CardBack width={w} />}
+      {(d === 'shin' || d === 'both') && <CardBack width={w} world={false} />}
     </span>
   )
 }

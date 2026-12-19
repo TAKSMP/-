@@ -1405,3 +1405,8 @@
 .cg-stage.wide .cg-command-list {
   grid-template-columns: 1fr;
 }
+
+/* せかいの こんちゅう の うら：ちきゅうが みえる ように いたは したに */
+.cg-back.world .cg-back-plank { top: auto; bottom: 2.6em; height: 7.6em; left: 5em; right: 5em; }
+.cg-back.world .cg-back-plank b { font-size: 4.1em; letter-spacing: 0.04em; }
+.cg-back.world .cg-back-in { background-position: center top; }
