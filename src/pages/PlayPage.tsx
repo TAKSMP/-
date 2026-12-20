@@ -6,6 +6,7 @@ import { cageOf, loadStory } from '../lib/story'
 import type { CaughtBug } from '../types'
 import { QuizPage } from './QuizPage'
 import { BattleQuizPage } from './BattleQuizPage'
+import { CardQuizPage } from './CardQuizPage'
 import { KenteiPage } from './KenteiPage'
 import { ShopPage } from './ShopPage'
 import { BattlePage } from './BattlePage'
@@ -33,7 +34,7 @@ interface Props {
 
 // 画面（Game）→ チャイルドロックの 項目キー（メニューは null）
 const LOCK_KEY: Partial<Record<string, string>> = {
-  quiz: 'quiz', battleQuiz: 'battleQuiz', kentei: 'kentei', shop: 'shop', story: 'story', dojo: 'dojo', dojoAdult: 'dojoAdult', dojoChouchou: 'dojoChouchou',
+  quiz: 'quiz', battleQuiz: 'battleQuiz', cardQuiz: 'battleQuiz', kentei: 'kentei', shop: 'shop', story: 'story', dojo: 'dojo', dojoAdult: 'dojoAdult', dojoChouchou: 'dojoChouchou',
   battle: 'battle', battleOld: 'battleOld', net: 'net', race: 'race', raceOld: 'raceOld', cardGame: 'cardGame', pageOne: 'pageOne', poker: 'poker', speed: 'speed', solitaire: 'solitaire', sugoroku: 'sugoroku',
 }
 
@@ -44,6 +45,7 @@ type Game =
   | 'quizMenu'
   | 'quiz'
   | 'battleQuiz'
+  | 'cardQuiz'
   | 'kentei'
   | 'storyMenu'
   | 'story'
@@ -141,6 +143,11 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
           <span className="game-title">バトルクイズ</span>
           <span className="game-desc">バトルの ばめんで いちばん いい わざを えらぼう！</span>
         </button>
+        <button className="game-card battle" onClick={() => go('cardQuiz')}>
+          <span className="game-emoji">🃏🧩</span>
+          <span className="game-title">カードバトルクイズ</span>
+          <span className="game-desc">この わざで かならず かてる！を さがそう（つめカード）</span>
+        </button>
         <button className="game-card kentei" onClick={() => go('kentei')}>
           <span className="game-emoji">📜</span>
           <span className="game-title">
@@ -166,6 +173,10 @@ export function PlayPage({ bugs, onGoCapture, onActiveChange, resetSignal }: Pro
 
   if (game === 'quiz') {
     return frame('quizMenu', 'クイズ', null, <QuizPage bugs={bugs} onGoCapture={onGoCapture} />)
+  }
+
+  if (game === 'cardQuiz') {
+    return frame('quizMenu', 'クイズ', header('🃏 カードバトルクイズ', 'かならず かてる わざは どれ？'), <CardQuizPage bugs={bugs} />)
   }
 
   if (game === 'battleQuiz') {

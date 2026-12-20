@@ -39,6 +39,9 @@ interface Props {
   onAdvance?: () => void // CPU：あいて・じどうの 虫を 1て すすめる
   onQuit: () => void
   onAgain?: () => void
+  againLabel?: string // けっかの ボタンの ことば（クイズで かえる）
+  quitLabel?: string
+  resultNote?: React.ReactNode // けっかの ところに だす せつめい
 }
 
 function chipIcons(c?: [number, number, number]): string {
@@ -181,7 +184,7 @@ function DiceRoll({ result, text, onClose }: { result: number; text: string; onC
   )
 }
 
-export function CardBattleStage({ state, me, photos, myName, foeName, onCommand, onAdvance, onQuit, onAgain }: Props) {
+export function CardBattleStage({ state, me, photos, myName, foeName, onCommand, onAdvance, onQuit, onAgain, againLabel, quitLabel, resultNote }: Props) {
   const foe = other(me)
   const log = state.log
   const lastId = log.length ? log[log.length - 1].id : 0
@@ -456,14 +459,15 @@ export function CardBattleStage({ state, me, photos, myName, foeName, onCommand,
                   ? 'おなじ ときに ぜんいん たおれた'
                   : 'つぎは デッキを かえて みよう'}
             </span>
+            {resultNote}
             <div className="cg-result-btns">
               {onAgain && (
                 <button className="btn btn-big btn-primary" onClick={onAgain}>
-                  🔁 もういちど
+                  {againLabel ?? '🔁 もういちど'}
                 </button>
               )}
               <button className="btn btn-big" onClick={onQuit}>
-                おわる
+                {quitLabel ?? 'おわる'}
               </button>
             </div>
           </div>
