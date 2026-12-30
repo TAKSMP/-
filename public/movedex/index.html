@@ -103,7 +103,7 @@ tr.row{cursor:pointer}tr.row:hover td{background:var(--leaf2)}
 .s{display:inline-block;font-size:11px;font-weight:800;border-radius:8px;padding:1px 8px;margin-top:4px;white-space:nowrap;border:1.5px solid currentColor}
 .s.さいきょう{color:#b88600}.s.アルティメット{color:#d6336c}.s.せかい{color:#1d7fb8}.s.ふつう{color:var(--soft)}
 .ds{color:var(--soft);font-size:12px}
-td.ds{min-width:9em}td.ds:last-child{min-width:16em}.nm{white-space:normal!important;min-width:9em}
+td.ds{min-width:9em}td.ds:last-child{min-width:16em}td.nm{white-space:nowrap}
 .empty{padding:40px;text-align:center;color:var(--soft);font-weight:800}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
 .gc{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:12px;text-align:left;cursor:pointer;display:grid;gap:6px;align-content:start}
@@ -175,7 +175,7 @@ function render() {
   if (view === 'grid') {
     $('out').innerHTML = `<div class="grid">${r.map((m) => `<button class="gc" type="button" data-id="${esc(m.id)}"><span class="nm"><span class="e">${esc(m.emoji)}</span>${esc(m.name)}</span><span>${badge(m)} ${ser(m)}</span><span class="st3"><span>いりょく <b>${pw(m)}</b></span><span>めいちゅう <b>${ac(m)}</b></span><span>かいすう <b>${m.uses}</b></span></span><span class="ds">${esc(m.desc)}</span></button>`).join('')}</div>`
   } else {
-    $('out').innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>わざ</th><th>しゅるい</th><th>ぶんるい</th><th>いりょく</th><th>めいちゅう</th><th>かいすう</th><th>こうか</th></tr></thead><tbody>${r.map((m) => `<tr class="row" data-id="${esc(m.id)}" tabindex="0"><td class="nm"><span class="e">${esc(m.emoji)}</span>${esc(m.name)}</td><td>${badge(m)}<br>${ser(m)}</td><td class="ds">${esc(m.type)}</td><td class="num">${pw(m)}</td><td class="num">${ac(m)}</td><td class="num">${m.uses}</td><td class="ds">${esc(m.desc)}</td></tr>`).join('')}</tbody></table></div>`
+    $('out').innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>わざ</th><th>しゅるい</th><th>こうか</th><th>いりょく</th><th>めいちゅう</th><th>かいすう</th><th>しょうさい</th></tr></thead><tbody>${r.map((m) => `<tr class="row" data-id="${esc(m.id)}" tabindex="0"><td class="nm"><span class="e">${esc(m.emoji)}</span>${esc(m.name)}</td><td>${badge(m)}<br>${ser(m)}</td><td class="ds">${esc(m.type)}</td><td class="num">${pw(m)}</td><td class="num">${ac(m)}</td><td class="num">${m.uses}</td><td class="ds">${esc(m.desc)}</td></tr>`).join('')}</tbody></table></div>`
   }
 }
 function openMove(id) {
