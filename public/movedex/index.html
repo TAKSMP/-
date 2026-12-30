@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>ちょうむし わざずかん</title>
+<meta name="claude:search" content="ちょうむしアプリに出てくる虫のわざを、ぜんぶ一覧にしたわざ図鑑です。しゅるい・シリーズ・いりょく・とくちょうで絞り込み、名前で検索し、いりょくやめいちゅうの順に並べかえられます。リストとグリッドを切りかえられ、わざをタップすると、くわしい説明とおぼえる虫が見られます。森の緑の色で、ポケモンのわざ図鑑のような作りです。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf3,#0f1d14);--ink:light-dark(#1d2a20,#e8efe6);--soft:light-dark(#5c6b5f,#a9b8ab);--line:light-dark(#e3e6d8,#24382a);--card:light-dark(#fff,#16271c);--leaf:#1f7a3a;--leaf2:light-dark(#e6f2df,#1b3322);--sun:#f2b705;--atk:#e2552d;--st:#2f7fd1;--hl:#2aa45a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--leaf);color:#fff;padding:20px 14px 56px;position:relative;overflow:hidden}
+.top .in{max-width:1240px;margin:0 auto;position:relative}
+.top h1{margin:0;font-size:clamp(26px,6vw,44px);line-height:1.05;font-weight:800}
+.top p{margin:8px 0 0;font-size:13px;max-width:36em;opacity:.95}
+.crumb{font-size:11px;opacity:.85;margin-bottom:10px}
+.top svg{position:absolute;right:-30px;top:-10px;width:min(38vw,300px);opacity:.9}
+</style>
+<header class="top">
+  <svg viewBox="0 0 200 160" aria-hidden="true">
+    <ellipse cx="120" cy="90" rx="78" ry="58" fill="#2d9a4c"/>
+    <path d="M60 110 Q120 20 190 70" stroke="#145c2a" stroke-width="5" fill="none"/>
+    <g transform="translate(96 54)">
+      <ellipse cx="0" cy="22" rx="9" ry="22" fill="#3a2a1a"/>
+      <path d="M-4 0 Q-22 -26 -34 -30 M4 0 Q22 -26 34 -30" stroke="#3a2a1a" stroke-width="3" fill="none"/>
+      <path d="M-6 12 Q-50 -16 -56 18 Q-44 40 -6 26Z" fill="#f2b705"/>
+      <path d="M6 12 Q50 -16 56 18 Q44 40 6 26Z" fill="#f2b705"/>
+      <path d="M-6 30 Q-40 40 -36 62 Q-18 64 -5 40Z" fill="#e2552d"/>
+      <path d="M6 30 Q40 40 36 62 Q18 64 5 40Z" fill="#e2552d"/>
+      <circle cx="-34" cy="12" r="6" fill="#1d2a20"/><circle cx="34" cy="12" r="6" fill="#1d2a20"/>
+    </g>
+  </svg>
+  <div class="in">
+    <div class="crumb"><a href="../" style="color:inherit">ちょうむしアプリ</a> › ずかん › わざずかん</div>
+    <h1>ちょうむし<br>わざずかん</h1>
+    <p>ちょうむしアプリに でてくる わざを ぜんぶ のせたよ。しゅるいや いりょくで しぼりこんで、つかってみたい わざを さがそう！</p>
+  </div>
+</header>
+
+<style>
+.panel{max-width:1240px;margin:-40px auto 0;padding:0 16px;position:relative}
+.box{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:12px;display:grid;gap:10px;box-shadow:0 6px 20px rgb(0 0 0/.06)}
+.q{display:flex;gap:8px}
+.q input{flex:1;font-size:14px;padding:9px 12px;border-radius:14px;border:2px solid var(--line);background:var(--bg);min-height:42px}
+.q input:focus,select:focus,button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.fs{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.fs label{display:grid;gap:3px;font-size:11px;color:var(--soft);font-weight:800}
+select{font-size:13px;padding:8px 6px;border-radius:10px;border:2px solid var(--line);background:var(--bg);min-height:42px;width:100%}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;max-width:1240px;margin:16px auto 8px;padding:0 16px}
+.count{font-weight:800;font-size:15px}.count b{color:var(--leaf);font-size:22px}
+.seg{display:flex;border:2px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{border:0;background:var(--card);padding:6px 12px;min-height:40px;font-size:13px;font-weight:800;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--leaf);color:#fff}
+.reset{border:2px solid var(--line);background:var(--card);border-radius:12px;padding:6px 12px;min-height:40px;font-size:13px;cursor:pointer;font-weight:800}
+</style>
+<section class="panel" aria-label="しぼりこみ">
+  <div class="box">
+    <div class="q"><input id="q" type="search" placeholder="わざ・せつめい・虫の なまえで さがす" autocomplete="off"></div>
+    <div class="fs">
+      <label>しゅるい<select id="kind"><option value="">すべて</option><option value="attack">こうげき</option><option value="status">へんか</option><option value="heal">かいふく</option></select></label>
+      <label>シリーズ<select id="series"><option value="">すべて</option><option value="ふつう">ふつうの わざ</option><option value="さいきょう">さいきょうわざ</option><option value="アルティメット">アルティメットわざ</option><option value="せかい">せかいの こんちゅう</option></select></label>
+      <label>いりょく<select id="pow"><option value="">すべて</option><option value="has">こうげきわざ（いりょく あり）</option><option value="90">つよい（90いじょう）</option><option value="120">すごく つよい（120いじょう）</option><option value="none">いりょく なし</option></select></label>
+      <label>とくちょう<select id="flag"><option value="">すべて</option><option value="せんせい">さきに うごける</option><option value="きゅうしょ">きゅうしょに あたりやすい</option><option value="れんぞく">れんぞく こうげき</option><option value="かいふく">かいふく・すいとる</option><option value="poison">どくに する</option><option value="sleep">ねむらせる</option><option value="paralysis">まひさせる</option><option value="ためる">ためる・あとから あたる</option><option value="ぜんたい">みんなに きく</option><option value="のうりょく">のうりょくを かえる</option><option value="learn">おぼえる虫が いる</option></select></label>
+      <label>ならびかえ<select id="sort"><option value="no">ずかんの じゅん</option><option value="name">なまえじゅん</option><option value="power">いりょくが たかい じゅん</option><option value="acc">めいちゅうが たかい じゅん</option><option value="uses">かいすうが おおい じゅん</option><option value="learn">おぼえる虫が おおい じゅん</option></select></label>
+    </div>
+  </div>
+</section>
+<div class="bar">
+  <div class="count" id="count" aria-live="polite"></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="reset" id="reset" type="button">もとに もどす</button>
+    <div class="seg" role="group" aria-label="ひょうじ"><button id="vList" type="button" aria-pressed="true">リスト</button><button id="vGrid" type="button" aria-pressed="false">グリッド</button></div>
+  </div>
+</div>
+
+<style>
+main{max-width:1240px;margin:0 auto;padding:0 16px 48px}
+table{width:100%;border-collapse:separate;border-spacing:0;background:var(--card);border:2px solid var(--line);border-radius:16px;overflow:hidden}
+th{background:var(--leaf2);text-align:start;font-size:13px;padding:10px;color:var(--soft);white-space:nowrap}
+td{padding:8px;border-top:1px solid var(--line);vertical-align:top;font-size:13px}
+tr.row{cursor:pointer}tr.row:hover td{background:var(--leaf2)}
+.nm{font-weight:800;font-size:14px;white-space:nowrap}.nm .e{font-size:17px;margin-inline-end:4px}
+.num{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+.k{display:inline-block;font-size:11px;font-weight:800;color:#fff;border-radius:8px;padding:1px 8px;white-space:nowrap}
+.k.attack{background:var(--atk)}.k.status{background:var(--st)}.k.heal{background:var(--hl)}
+.s{display:inline-block;font-size:11px;font-weight:800;border-radius:8px;padding:1px 8px;margin-top:4px;white-space:nowrap;border:1.5px solid currentColor}
+.s.さいきょう{color:#b88600}.s.アルティメット{color:#d6336c}.s.せかい{color:#1d7fb8}.s.ふつう{color:var(--soft)}
+.ds{color:var(--soft);font-size:12px}
+.empty{padding:40px;text-align:center;color:var(--soft);font-weight:800}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.gc{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:12px;text-align:start;cursor:pointer;display:grid;gap:6px;align-content:start}
+.gc:hover{border-color:var(--leaf)}
+.gc .nm{white-space:normal}
+.st3{display:flex;gap:8px;font-size:11px;color:var(--soft)}.st3 b{color:var(--ink);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 10px;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--soft);font-size:11px}.stack tr+tr{border-top:1px solid var(--line)}.stack td.nm{padding-inline-start:10px}.stack td.nm::before{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<main id="out"><div class="empty">わざを よみこんでいるよ…</div></main>
+
+<style>
+.dlg{position:fixed;inset:0;background:rgb(0 0 0/.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
+.dlg.on{display:flex}
+.sheet{background:var(--card);border-radius:22px;max-width:620px;width:100%;max-height:88vh;overflow:auto;padding:20px;position:relative}
+.sheet h2{margin:4px 0 6px;font-size:22px;line-height:1.15}
+.x{position:absolute;top:10px;right:10px;width:44px;height:44px;border-radius:50%;border:0;background:var(--leaf2);font-size:20px;cursor:pointer}
+.big{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.big div{background:var(--leaf2);border-radius:12px;padding:6px 4px;text-align:center;font-size:10px;color:var(--soft)}
+.big b{display:block;font-size:18px;color:var(--ink)}
+.cardtxt{background:#fff8e1;color:#5d4500;border-radius:12px;padding:8px 10px;font-size:13px;margin:8px 0}
+.sheet h3{margin:14px 0 4px;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips span{background:var(--leaf2);border-radius:10px;padding:2px 8px;font-size:12px}
+.note{font-size:12px;color:var(--soft);margin-top:14px}
+</style>
+<div class="dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dName"><div class="sheet" id="sheet"></div></div>
+
+<script>
+{
+const $ = (i) => document.getElementById(i)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+const KIND = { attack: 'こうげき', status: 'へんか', heal: 'かいふく' }
+const SER = { ふつう: 'ふつう', さいきょう: 'さいきょう', アルティメット: 'アルティメット', せかい: 'せかいの こんちゅう' }
+const ORD = { ふつう: 0, さいきょう: 1, アルティメット: 2, せかい: 3 }
+const TGT = { oneFoe: 'あいて 1ぴき', allFoes: 'あいて ぜんいん', allOthers: 'じぶん いがい ぜんいん', self: 'じぶん', ally: 'みかた 1ぴき', selfSide: 'みかた ぜんいん', fallenAlly: 'たおれた みかた' }
+const ULT = { attack: 'こうげきの さいきょうわざ', status: 'へんかの さいきょうわざ', heal: 'かいふくの さいきょうわざ' }
+const ids = ['q', 'kind', 'series', 'pow', 'flag', 'sort']
+let all = [], view = 'list'
+
+try { const s = JSON.parse(localStorage.getItem('movedex.v1') || '{}'); ids.forEach((i) => { if (s[i] != null) $(i).value = s[i] }); if (s.view) view = s.view } catch {}
+const save = () => { try { const s = { view }; ids.forEach((i) => (s[i] = $(i).value)); localStorage.setItem('movedex.v1', JSON.stringify(s)) } catch {} }
+
+const pw = (m) => (m.power ? m.power : '—')
+const ac = (m) => (m.acc == null ? 'かならず' : m.acc)
+function list() {
+  const q = $('q').value.trim().toLowerCase(), k = $('kind').value, se = $('series').value, p = $('pow').value, f = $('flag').value, so = $('sort').value
+  let r = all.filter((m) => {
+    if (k && m.kind !== k) return false
+    if (se && m.series !== se) return false
+    if (p === 'has' && !m.power) return false
+    if (p === 'none' && m.power) return false
+    if ((p === '90' || p === '120') && m.power < +p) return false
+    if (f === 'learn' ? !m.learners.length : f && !m.flags.includes(f)) return false
+    if (q && !(m.name + m.desc + m.card + m.type + m.learners.join('')).toLowerCase().includes(q)) return false
+    return true
+  })
+  const by = { name: (a, b) => a.name.localeCompare(b.name, 'ja'), power: (a, b) => b.power - a.power, acc: (a, b) => (b.acc ?? 101) - (a.acc ?? 101), uses: (a, b) => b.uses - a.uses, learn: (a, b) => b.learners.length - a.learners.length, no: (a, b) => a.no - b.no }
+  return r.sort((a, b) => by[so](a, b) || a.no - b.no)
+}
+function render() {
+  const r = list()
+  $('count').innerHTML = `<b>${r.length}</b> この わざ`
+  $('vList').setAttribute('aria-pressed', view === 'list'); $('vGrid').setAttribute('aria-pressed', view === 'grid')
+  if (!r.length) { $('out').innerHTML = '<div class="empty">みつからなかったよ。しぼりこみを かえてみてね。</div>'; return }
+  const badge = (m) => `<span class="k ${m.kind}">${KIND[m.kind]}</span>`
+  const ser = (m) => `<span class="s ${m.series}">${m.ult ? '👑 ' : ''}${SER[m.series]}</span>`
+  if (view === 'grid') {
+    $('out').innerHTML = `<div class="grid">${r.map((m) => `<button class="gc" type="button" data-id="${esc(m.id)}"><span class="nm"><span class="e">${esc(m.emoji)}</span>${esc(m.name)}</span><span>${badge(m)} ${ser(m)}</span><span class="st3"><span>いりょく <b>${pw(m)}</b></span><span>めいちゅう <b>${ac(m)}</b></span><span>かいすう <b>${m.uses}</b></span></span><span class="ds">${esc(m.desc)}</span></button>`).join('')}</div>`
+  } else {
+    $('out').innerHTML = `<table class="stack"><thead><tr><th>わざ</th><th>しゅるい</th><th>ぶんるい</th><th>いりょく</th><th>めいちゅう</th><th>かいすう</th><th>こうか</th></tr></thead><tbody>${r.map((m) => `<tr class="row" data-id="${esc(m.id)}" tabindex="0"><td class="nm"><span class="e">${esc(m.emoji)}</span>${esc(m.name)}</td><td>${badge(m)}<br>${ser(m)}</td><td class="ds">${esc(m.type)}</td><td class="num">${pw(m)}</td><td class="num">${ac(m)}</td><td class="num">${m.uses}</td><td class="ds">${esc(m.desc)}</td></tr>`).join('')}</tbody></table>`
+  }
+}
+function openMove(id) {
+  const m = all.find((x) => x.id === id)
+  if (!m) { $('dlg').classList.remove('on'); return }
+  const tags = { せんせい: 'さきに うごける', きゅうしょ: 'きゅうしょに あたりやすい', れんぞく: 'れんぞく こうげき', かいふく: 'かいふく・すいとる', poison: 'どくに する', sleep: 'ねむらせる', paralysis: 'まひさせる', ためる: 'ためる・あとから あたる', ぜんたい: 'みんなに きく', のうりょく: 'のうりょくを かえる' }
+  $('sheet').innerHTML = `<button class="x" id="close" type="button" aria-label="とじる">✕</button>
+    <div><span class="k ${m.kind}">${KIND[m.kind]}</span> <span class="s ${m.series}">${m.ult ? '👑 ' + esc(ULT[m.ult] || 'さいきょうわざ') : SER[m.series]}</span></div>
+    <h2 id="dName">${esc(m.emoji)} ${esc(m.name)}</h2>
+    <div class="ds">${esc(m.type)}</div>
+    <div class="big"><div>いりょく<b>${pw(m)}</b></div><div>めいちゅう<b>${ac(m)}</b></div><div>かいすう<b>${m.uses}</b></div><div>ゆうせんど<b>${m.pri > 0 ? '+' + m.pri : m.pri}</b></div></div>
+    <p>${esc(m.desc)}</p>
+    ${m.card ? `<div class="cardtxt">🃏 カードでは：${esc(m.card)}</div>` : ''}
+    <h3>あいて</h3><div>${esc(TGT[m.target] || m.target)}</div>
+    ${m.flags.length ? `<h3>とくちょう</h3><div class="chips">${m.flags.map((f) => `<span>${esc(tags[f] || f)}</span>`).join('')}</div>` : ''}
+    <h3>おぼえる虫（カード）${m.learners.length ? `　${m.learners.length}ひき` : ''}</h3>
+    ${m.learners.length ? `<div class="chips">${m.learners.map((b) => `<span>${esc(b)}</span>`).join('')}</div>` : '<div class="ds">カードの 虫は まだ いないよ。アプリでは レベルアップや わざ道場で おぼえられるかも。</div>'}
+    ${m.cardReal ? '' : '<p class="note">カードの せつめいは、こうげき 6・たいりょく 80 の 虫が つかった ときの めやすです。</p>'}`
+  $('dlg').classList.add('on')
+  $('close').focus()
+}
+function route() { const h = location.hash.slice(1); if (h.startsWith('m-')) openMove(h.slice(2)); else $('dlg').classList.remove('on') }
+const close = () => { if (location.hash) history.replaceState(null, '', location.pathname + location.search); $('dlg').classList.remove('on') }
+
+ids.forEach((i) => $(i).addEventListener(i === 'q' ? 'input' : 'change', () => { save(); render() }))
+$('vList').onclick = () => { view = 'list'; save(); render() }
+$('vGrid').onclick = () => { view = 'grid'; save(); render() }
+$('reset').onclick = () => { ids.forEach((i) => ($(i).value = i === 'sort' ? 'no' : '')); save(); render() }
+$('out').addEventListener('click', (e) => { const t = e.target.closest('[data-id]'); if (t) location.hash = 'm-' + t.dataset.id })
+$('out').addEventListener('keydown', (e) => { const t = e.target.closest('[data-id]'); if (t && e.key === 'Enter') location.hash = 'm-' + t.dataset.id })
+$('dlg').addEventListener('click', (e) => { if (e.target.id === 'dlg' || e.target.id === 'close') close() })
+addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })
+addEventListener('hashchange', route)
+
+fetch('moves.json').then((r) => r.json()).then((d) => { all = d.map((m, i) => ({ ...m, no: i })); render(); route() })
+  .catch(() => { $('out').innerHTML = '<div class="empty">わざを よみこめなかったよ。ページを ひらきなおしてね。</div>' })
+}
+</script>
+</body>
+</html>
