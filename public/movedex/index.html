@@ -208,7 +208,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })
 addEventListener('hashchange', route)
 
 Promise.resolve(JSON.parse(document.getElementById('movesData').textContent)).then((d) => { all = d.map((m, i) => ({ ...m, no: i })); render(); route() })
-  .catch(() => { $('out').innerHTML = '<div class="empty">わざを よみこめなかったよ。ページを ひらきなおしてね。</div>' })
+  .catch((e) => { $('out').innerHTML = '<div class="empty">ひょうじで こまったよ（v3）<br><small>' + esc(e && e.message) + '</small></div>' })
 }
 </script>
 </body>
